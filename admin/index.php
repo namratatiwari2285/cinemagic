@@ -160,6 +160,47 @@ require __DIR__ . '/../includes/header.php';
   </div>
 </section>
 
+<!-- AI Demand & Dynamic Pricing Advisor -->
+<?php
+  $sum7d = 0.0;
+  foreach ($chartDays as $cd) { $sum7d += (float)$cd['rev']; }
+  $avgDaily = $sum7d / 7.0;
+  $last3Avg = (count($chartDays) >= 3) ? (($chartDays[4]['rev'] + $chartDays[5]['rev'] + $chartDays[6]['rev']) / 3.0) : $avgDaily;
+  $growthFactor = $avgDaily > 0 ? max(0.85, min(1.35, $last3Avg / $avgDaily)) : 1.05;
+  $forecast7d = round(max($sum7d, $avgDaily * 7 * $growthFactor), 2);
+  $aiSuggestions = [];
+  foreach (array_slice($occShows, 0, 5) as $os) {
+      $cap = max(1, (int)$os['capacity']);
+      $pct = round(((int)$os['sold'] / $cap) * 100, 1);
+      if ($pct >= 85) {
+          $aiSuggestions[] = ['badge' => 'badge-danger', 'tag' => 'Surge +15% / Add Show', 'text' => $os['movie_title'] . ' (' . $os['screen_name'] . ') is ' . $pct . '% full — high demand!'];
+      } elseif ($pct >= 40) {
+          $aiSuggestions[] = ['badge' => 'badge-ok', 'tag' => 'Optimal Pricing', 'text' => $os['movie_title'] . ' (' . $os['screen_name'] . ') at ' . $pct . '% occupancy — healthy pace.'];
+      } else {
+          $aiSuggestions[] = ['badge' => 'badge-warn', 'tag' => 'Flash Promo', 'text' => $os['movie_title'] . ' (' . $os['screen_name'] . ') at ' . $pct . '% — promote code MAGIC20 to boost fill.'];
+      }
+  }
+?>
+<section class="card" style="margin-bottom: 1.35rem; border-color: rgba(255, 135, 61, 0.35);">
+  <div class="page-head" style="margin-bottom: 0.75rem;">
+    <div>
+      <div class="section-eyebrow">&#10024; CineMagic AI Revenue Intelligence</div>
+      <h2 style="margin: 0;">AI Demand &amp; Dynamic Pricing Advisor</h2>
+    </div>
+    <div class="badge badge-gold" style="font-size:0.86rem; padding:0.4rem 0.9rem;">
+      Next 7-Day Forecast: <?= e(money($forecast7d)) ?>
+    </div>
+  </div>
+  <div style="display:grid; gap:0.55rem;">
+    <?php foreach ($aiSuggestions as $sg): ?>
+      <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0.5rem; padding:0.55rem 0.8rem; border-radius:10px; background:rgba(8,9,13,0.55); border:1px solid var(--border-subtle);">
+        <span style="font-size:0.88rem;"><?= e($sg['text']) ?></span>
+        <span class="badge <?= e($sg['badge']) ?>"><?= e($sg['tag']) ?></span>
+      </div>
+    <?php endforeach; ?>
+  </div>
+</section>
+
 <div class="admin-two-col" style="margin-bottom: 1.25rem;">
   <section class="card">
     <h2>7-Day Revenue</h2>

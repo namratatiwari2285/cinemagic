@@ -22,12 +22,14 @@ $csrfTokenValue = csrf_token();
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="<?= e(url('assets/style.css?v=5')) ?>">
+  <link rel="stylesheet" href="<?= e(url('assets/style.css?v=6')) ?>">
 </head>
 <body class="<?= e($bodyClass) ?>"
       data-csrf="<?= e($csrfTokenValue) ?>"
       data-search-url="<?= e(url('api/search.php')) ?>"
       data-watchlist-url="<?= e(url('api/watchlist.php')) ?>"
+      data-cinebot-url="<?= e(url('api/cinebot.php')) ?>"
+      data-recommend-url="<?= e(url('api/recommend.php')) ?>"
       data-login-url="<?= e(url('login.php')) ?>">
   <a class="skip-link" href="#main-content">Skip to content</a>
 

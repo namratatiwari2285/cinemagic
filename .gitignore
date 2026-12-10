@@ -10,3 +10,6 @@ desktop.ini
 .env
 .env.*
 *.log
+
+# Local AI API secrets (never commit!)
+includes/ai_secret.local.php

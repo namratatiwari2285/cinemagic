@@ -409,6 +409,34 @@ $buildFilterUrl = static function (string $newTab, string $newLang, string $newG
 <?php endif; ?>
 
 <!-- =========================================================================
+     B2. AI MOOD MATCHER & PERSONALIZED RECOMMENDATIONS
+     ========================================================================= -->
+<?php if ($searchQ === ''): ?>
+<section class="section-block reveal" id="ai-mood-section" aria-label="AI Mood Movie Recommender">
+  <div class="page-head" style="margin-bottom: 0.85rem;">
+    <div>
+      <div class="section-eyebrow">&#10024; Powered by CineMagic AI Engine</div>
+      <h2 style="margin-bottom: 0.2rem;">AI Mood &amp; Personal Matcher</h2>
+      <p class="muted" style="margin: 0;">Pick your mood or use your viewing history — our AI scores every film in real time.</p>
+    </div>
+  </div>
+
+  <div class="chip-row" id="ai-mood-pills" style="margin-bottom: 1.1rem;">
+    <button type="button" class="chip active" data-ai-mood="foryou">&#10024; For You</button>
+    <button type="button" class="chip" data-ai-mood="adrenaline">&#9889; Adrenaline Rush</button>
+    <button type="button" class="chip" data-ai-mood="scifi">&#128640; Mind-Bending Sci-Fi</button>
+    <button type="button" class="chip" data-ai-mood="family">&#128171; Feel-Good &amp; Family</button>
+    <button type="button" class="chip" data-ai-mood="mystery">&#127769; Midnight Mystery</button>
+    <button type="button" class="chip" data-ai-mood="romance">&#128155; Romantic Evening</button>
+  </div>
+
+  <div class="ai-reco-grid" id="ai-reco-grid">
+    <div class="muted" style="font-size: 0.9rem;">Loading AI recommendations&hellip;</div>
+  </div>
+</section>
+<?php endif; ?>
+
+<!-- =========================================================================
      C. REAL REDEEMABLE PROMO CODES & SPECIAL OFFERS
      ========================================================================= -->
 <?php if (!empty($activeCoupons)): ?>

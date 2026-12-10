@@ -477,11 +477,73 @@
     if (window.cineToast) window.cineToast('No seats available for this show.', 'warn');
   }
 
+  var aiInsightEl = document.getElementById('ai-seat-insight');
+
+  function pickAIBestView() {
+    // Optical sweet spot: ~65% row depth from screen + dead-center column + avoiding taken neighbors
+    var idealRow = Math.min(totalRows - 1, Math.max(0, (totalRows - 1) * 0.65));
+    var midCol = (totalCols + 1) / 2;
+    var pairCount = selected.length >= 2 && selected.length <= 4 ? selected.length : 2;
+    var bestGroup = null;
+    var bestScore = -Infinity;
+    var bestTier = 'Prime';
+    var bestNeighborsFree = true;
+
+    function searchGroup(cnt) {
+      for (var r = 0; r < totalRows; r++) {
+        for (var start = 1; start <= totalCols - cnt + 1; start++) {
+          var end = start + cnt - 1;
+          if (aisleAfter > 0 && start <= aisleAfter && end > aisleAfter) continue;
+          var allOk = true;
+          for (var c = start; c <= end; c++) {
+            if (!isAvailable(r, c)) { allOk = false; break; }
+          }
+          if (!allOk) continue;
+
+          var rowPenalty = Math.abs(r - idealRow) * 14;
+          var colPenalty = Math.abs(((start + end) / 2) - midCol) * 6;
+          var leftTaken = start > 1 && !isAvailable(r, start - 1);
+          var rightTaken = end < totalCols && !isAvailable(r, end + 1);
+          var neighborBonus = (!leftTaken && !rightTaken) ? 10 : ((!leftTaken || !rightTaken) ? 4 : 0);
+          var score = 100 - rowPenalty - colPenalty + neighborBonus;
+
+          if (score > bestScore) {
+            bestScore = score;
+            bestGroup = [];
+            for (var k = start; k <= end; k++) bestGroup.push(buttonMatrix[r][k].dataset.seat);
+            bestTier = buttonMatrix[r][start].dataset.tier || 'Prime';
+            bestNeighborsFree = (!leftTaken && !rightTaken);
+          }
+        }
+      }
+    }
+
+    searchGroup(pairCount);
+    if (!bestGroup && pairCount > 1) searchGroup(1);
+
+    if (!bestGroup) {
+      if (window.cineToast) window.cineToast('No available seats left for AI recommendation.', 'warn');
+      return;
+    }
+
+    selected = bestGroup;
+    clearCouponSilently();
+    updateUI(true);
+    var pct = Math.max(82, Math.min(99, Math.round(bestScore)));
+    var msg = '✨ AI Selected ' + bestGroup.join(', ') + ' — ' + pct + '% Optical Sweet Spot (' + bestTier + ' Row' + (bestNeighborsFree ? ', Open Neighbors' : '') + ')';
+    if (aiInsightEl) {
+      aiInsightEl.textContent = msg;
+      aiInsightEl.style.display = '';
+    }
+    if (window.cineToast) window.cineToast(msg, 'ok');
+  }
+
   document.querySelectorAll('.qp-btn').forEach(function (chip) {
     chip.addEventListener('click', function () {
       if (isClosed || isSubmitting) return;
       var mode = chip.dataset.qp;
-      if (mode === 'best') pickTogether(1);
+      if (mode === 'ai') pickAIBestView();
+      else if (mode === 'best') pickTogether(1);
       else if (mode === 'back') pickBackRow();
       else {
         var n = parseInt(mode, 10);

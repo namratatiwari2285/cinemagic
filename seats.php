@@ -153,6 +153,7 @@ require __DIR__ . '/includes/header.php';
       </div>
 
       <div class="quick-pick-bar" role="group" aria-label="Quick seat selection">
+        <button type="button" class="chip active qp-btn" data-qp="ai" title="AI calculates optical sweet-spot viewing angle">&#10024; AI Best View</button>
         <button type="button" class="chip qp-btn" data-qp="1">1</button>
         <button type="button" class="chip qp-btn" data-qp="2">2 together</button>
         <button type="button" class="chip qp-btn" data-qp="3">3 together</button>
@@ -160,6 +161,7 @@ require __DIR__ . '/includes/header.php';
         <button type="button" class="chip qp-btn" data-qp="best">Best available</button>
         <button type="button" class="chip qp-btn" data-qp="back">Recliner row</button>
       </div>
+      <div id="ai-seat-insight" class="flash flash-info" style="display:none; margin-bottom: 0.9rem; font-size: 0.84rem;"></div>
 
       <div class="screen-wrap">
         <div class="cinema-screen" aria-hidden="true"></div>

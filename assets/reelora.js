@@ -630,4 +630,144 @@
     btn.setAttribute('title', showing ? 'Show password' : 'Hide password');
     btn.textContent = showing ? '👁' : '🙈';
   });
+
+  /* ------------------------------------------------------------------------
+     12. CINEBOT AI FLOATING ASSISTANT
+     ------------------------------------------------------------------------ */
+  var botFab = document.getElementById('cinebot-toggle');
+  var botDrawer = document.getElementById('cinebot-drawer');
+  var botClose = document.getElementById('cinebot-close');
+  var botForm = document.getElementById('cinebot-form');
+  var botInput = document.getElementById('cinebot-input');
+  var botMsgs = document.getElementById('cinebot-messages');
+  var botUrl = document.body.dataset.cinebotUrl || '';
+
+  function setBotOpen(open) {
+    if (!botDrawer || !botFab) return;
+    botDrawer.classList.toggle('is-open', open);
+    botDrawer.setAttribute('aria-hidden', open ? 'false' : 'true');
+    botFab.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open && botInput) setTimeout(function () { botInput.focus(); }, 80);
+  }
+
+  function appendBotMsg(text, isUser, links, engine) {
+    if (!botMsgs) return;
+    var div = document.createElement('div');
+    div.className = 'cinebot-msg ' + (isUser ? 'is-user' : 'is-bot');
+    var safe = String(text || '')
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      .replace(/`([^`]+)`/g, '<code class="mono">$1</code>');
+    div.innerHTML = safe;
+    if (!isUser && Array.isArray(links) && links.length > 0) {
+      var lWrap = document.createElement('div');
+      lWrap.className = 'cinebot-links';
+      links.forEach(function (lk) {
+        var a = document.createElement('a');
+        a.className = 'btn btn-primary btn-sm';
+        a.style.minHeight = '32px';
+        a.style.fontSize = '0.76rem';
+        a.href = lk.url;
+        a.textContent = lk.label + ' →';
+        lWrap.appendChild(a);
+      });
+      div.appendChild(lWrap);
+    }
+    if (!isUser && engine) {
+      var eng = document.createElement('div');
+      eng.className = 'cinebot-engine';
+      eng.textContent = '⚡ ' + engine;
+      div.appendChild(eng);
+    }
+    botMsgs.appendChild(div);
+    botMsgs.scrollTop = botMsgs.scrollHeight;
+  }
+
+  function sendBotMessage(q) {
+    if (!q || !botUrl) return;
+    appendBotMsg(q, true);
+    var typing = document.createElement('div');
+    typing.className = 'cinebot-msg is-bot muted';
+    typing.textContent = 'Thinking...';
+    botMsgs.appendChild(typing);
+    botMsgs.scrollTop = botMsgs.scrollHeight;
+
+    var fd = new FormData();
+    fd.append('csrf_token', document.body.dataset.csrf || '');
+    fd.append('message', q);
+
+    fetch(botUrl, { method: 'POST', body: fd, credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (typing.parentNode) typing.parentNode.removeChild(typing);
+        if (data && data.ok) {
+          appendBotMsg(data.reply, false, data.links || [], data.engine || '');
+        } else {
+          appendBotMsg((data && data.reply) ? data.reply : 'Sorry, I could not answer right now.', false);
+        }
+      })
+      .catch(function () {
+        if (typing.parentNode) typing.parentNode.removeChild(typing);
+        appendBotMsg('Could not reach CineBot right now. Please try again.', false);
+      });
+  }
+
+  if (botFab) botFab.addEventListener('click', function () { setBotOpen(!botDrawer.classList.contains('is-open')); });
+  if (botClose) botClose.addEventListener('click', function () { setBotOpen(false); });
+  if (botForm && botInput) {
+    botForm.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var q = botInput.value.trim();
+      if (!q) return;
+      botInput.value = '';
+      sendBotMessage(q);
+    });
+  }
+  document.querySelectorAll('[data-cinebot-q]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      sendBotMessage(btn.getAttribute('data-cinebot-q'));
+    });
+  });
+
+  /* ------------------------------------------------------------------------
+     13. AI MOOD & PERSONALIZED MOVIE RECOMMENDER (HOMEPAGE)
+     ------------------------------------------------------------------------ */
+  var recoGrid = document.getElementById('ai-reco-grid');
+  var moodPills = document.querySelectorAll('#ai-mood-pills [data-ai-mood]');
+  var recoUrl = document.body.dataset.recommendUrl || '';
+
+  function loadRecommendations(mood) {
+    if (!recoGrid || !recoUrl) return;
+    fetch(recoUrl + '?mood=' + encodeURIComponent(mood), { credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (!data || !Array.isArray(data.movies)) return;
+        recoGrid.innerHTML = data.movies.map(function (m) {
+          var safeTitle = String(m.title || '').replace(/</g, '&lt;');
+          var safeReason = String(m.reason || '').replace(/</g, '&lt;');
+          return '<article class="ai-reco-card">' +
+            '<img src="' + m.poster + '" alt="' + safeTitle + '" class="ai-reco-poster" loading="lazy">' +
+            '<div class="ai-reco-body">' +
+              '<span class="badge badge-ok" style="align-self:flex-start;">&#10024; ' + m.match_pct + '% Match</span>' +
+              '<h3 class="film-title" style="margin:0.35rem 0 0.2rem;">' + safeTitle + '</h3>' +
+              '<div class="muted" style="font-size:0.78rem;">' + m.language + ' &bull; ' + m.genre + ' &bull; ' + m.duration_min + 'm</div>' +
+              '<div style="font-size:0.78rem; color:var(--amber); margin:0.35rem 0 0.65rem;">' + safeReason + '</div>' +
+              '<a class="btn btn-primary btn-sm" style="margin-top:auto;" href="' + m.url + '">Book Now &rarr;</a>' +
+            '</div>' +
+          '</article>';
+        }).join('');
+      })
+      .catch(function () {});
+  }
+
+  if (recoGrid && moodPills.length) {
+    moodPills.forEach(function (pill) {
+      pill.addEventListener('click', function () {
+        moodPills.forEach(function (p) { p.classList.remove('active'); });
+        pill.classList.add('active');
+        loadRecommendations(pill.getAttribute('data-ai-mood'));
+      });
+    });
+    loadRecommendations('foryou');
+  }
 })();

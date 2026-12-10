@@ -46,6 +46,36 @@ $extraScripts = $extraScripts ?? [];
       </div>
     </div>
   </footer>
+
+  <!-- Floating CineBot AI Assistant -->
+  <button type="button" class="cinebot-fab no-print" id="cinebot-toggle" aria-label="Open CineBot AI Assistant" aria-expanded="false">
+    <span aria-hidden="true">&#10024;</span> CineBot AI
+  </button>
+
+  <aside class="cinebot-drawer no-print" id="cinebot-drawer" aria-label="CineBot AI Chat" aria-hidden="true">
+    <div class="cinebot-head">
+      <div>
+        <strong style="font-family:var(--font-display);">&#10024; CineBot AI</strong>
+        <div class="muted" style="font-size:0.72rem;">Powered by Gemini + Live MariaDB</div>
+      </div>
+      <button type="button" class="btn btn-ghost btn-sm" id="cinebot-close" style="min-height:32px; padding:0.2rem 0.65rem;">&times;</button>
+    </div>
+    <div class="cinebot-messages" id="cinebot-messages">
+      <div class="cinebot-msg is-bot">
+        Hi! I'm <strong>CineBot</strong> &#127916; Ask me in English or Hinglish for movie recommendations, showtimes, cheapest tickets, snacks, or promo codes!
+      </div>
+    </div>
+    <div class="cinebot-quick" id="cinebot-quick">
+      <button type="button" class="chip" data-cinebot-q="Best rated movie?">Best rated?</button>
+      <button type="button" class="chip" data-cinebot-q="Active promo codes">Promo codes</button>
+      <button type="button" class="chip" data-cinebot-q="Cheapest showtime today">Cheapest show</button>
+      <button type="button" class="chip" data-cinebot-q="Recommend a Hindi movie">Hindi movies</button>
+    </div>
+    <form class="cinebot-form" id="cinebot-form">
+      <input type="text" id="cinebot-input" placeholder="Ask CineBot anything..." maxlength="260" autocomplete="off" required>
+      <button type="submit" class="btn btn-primary btn-sm" style="min-height:38px;">Send</button>
+    </form>
+  </aside>
 <?php endif; ?>
 
   <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
@@ -112,7 +142,7 @@ $extraScripts = $extraScripts ?? [];
     };
   </script>
 
-  <script src="<?= e(url('assets/reelora.js?v=5')) ?>" defer></script>
+  <script src="<?= e(url('assets/reelora.js?v=6')) ?>" defer></script>
   <?php foreach ($extraScripts as $src): ?>
     <script src="<?= e(url($src)) ?>" defer></script>
   <?php endforeach; ?>
