@@ -3274,3 +3274,10 @@ h3 { font-size: clamp(1.12rem, 2.2vw, 1.38rem); }
   flex: 1 1 auto;
   min-width: 0;
 }
+
+/* Keep CineBot clear of the right-side Ticket Stub on seats.php */
+body:has(#seat-app) .cinebot-fab,
+body:has(#seat-app) .cinebot-drawer {
+  left: 1.25rem;
+  right: auto;
+}
