@@ -74,6 +74,7 @@ $csrfTokenValue = csrf_token();
         <a href="<?= e(url('admin/reports.php')) ?>" class="<?= $activeNav === 'reports' ? 'active' : '' ?>">Reports</a>
         <a href="<?= e(url('admin/audit.php')) ?>" class="<?= $activeNav === 'audit' ? 'active' : '' ?>">Audit Log</a>
         <a href="<?= e(url('admin/dbms.php')) ?>" class="<?= $activeNav === 'dbms' ? 'active' : '' ?>">Run Query</a>
+        <a href="<?= e(url('admin/exhibition.php')) ?>" class="<?= $activeNav === 'exhibition' ? 'active' : '' ?>">Exhibition Mode &#9733;</a>
       </nav>
 
       <div class="sidebar-footer">
