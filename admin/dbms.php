@@ -48,25 +48,36 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 
     if ($demo === 'sql_console') {
         $presetKey = (string)($_POST['preset'] ?? '');
+        $quickTable = (string)($_POST['quick_table'] ?? '');
         if ($presetKey !== '' && isset($sqlPresets[$presetKey])) {
             $sqlConsoleQuery = $sqlPresets[$presetKey]['sql'];
+        } elseif ($quickTable !== '' && preg_match('/^[a-zA-Z0-9_]+$/', $quickTable)) {
+            $sqlConsoleQuery = "SELECT * FROM `{$quickTable}` LIMIT 20;";
         }
-        $cleanSql = ltrim($sqlConsoleQuery);
+
+        // Strip leading SQL comment lines (-- ...) and trailing semicolons cleanly
+        $cleanSql = preg_replace('/^\s*(--[^\n]*\n\s*)+/', '', $sqlConsoleQuery);
+        $cleanSql = rtrim(trim((string)$cleanSql), "; \t\n\r\0\x0B");
+
+        $isShowCreate = (bool)preg_match('/^SHOW\s+CREATE\b/i', $cleanSql);
+        $isSafeCall = (bool)preg_match('/^CALL\s+sp_movie_analytics\s*\(\s*\d+\s*\)$/i', $cleanSql);
+
         if ($cleanSql === '') {
-            $sqlConsoleError = 'Please enter a read-only SQL query (SELECT, SHOW, EXPLAIN, or DESCRIBE).';
+            $sqlConsoleError = 'Please enter a SQL query (e.g. SELECT * FROM movies; or SHOW TABLES;).';
         } elseif (str_contains($cleanSql, ';')) {
-            $sqlConsoleError = 'Multiple statements (semicolons) are blocked in the read-only sandbox.';
-        } elseif (!preg_match('/^(SELECT|SHOW|EXPLAIN|DESCRIBE)\b/i', $cleanSql)) {
-            $sqlConsoleError = 'Only read-only SELECT, SHOW, EXPLAIN, or DESCRIBE queries are permitted.';
-        } elseif (preg_match('/\b(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|REPLACE|GRANT|REVOKE|INTO\s+OUTFILE|LOAD_FILE)\b/i', $cleanSql)) {
-            $sqlConsoleError = 'Write/DDL keywords are blocked in the read-only sandbox.';
+            $sqlConsoleError = 'Please run one SQL statement at a time (extra semicolon found inside query).';
+        } elseif (!$isSafeCall && !preg_match('/^(SELECT|SHOW|EXPLAIN|DESCRIBE|DESC|WITH)\b/i', $cleanSql)) {
+            $sqlConsoleError = 'Only read-only SELECT, WITH, SHOW, EXPLAIN, DESC/DESCRIBE, or CALL sp_movie_analytics(id) queries are allowed here.';
+        } elseif (!$isShowCreate && preg_match('/\b(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|REPLACE|GRANT|REVOKE|INTO\s+OUTFILE|LOAD_FILE)\b/i', $cleanSql)) {
+            $sqlConsoleError = 'Write/DDL commands (INSERT, UPDATE, DELETE, DROP, ALTER, CREATE) are blocked in the read-only query runner.';
         } else {
             try {
                 $t0 = microtime(true);
                 $stmt = $pdo->query($cleanSql);
                 $allRows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+                $stmt->closeCursor();
                 $sqlConsoleMs = round((microtime(true) - $t0) * 1000, 2);
-                $sqlConsoleRows = array_slice($allRows, 0, 50);
+                $sqlConsoleRows = array_slice($allRows, 0, 100);
             } catch (Throwable $ex) {
                 $sqlConsoleError = $ex->getMessage();
             }
@@ -185,24 +196,101 @@ unset($eq);
 // Live InnoDB Table Status
 $tableStats = $pdo->query('SHOW TABLE STATUS WHERE Comment <> \'VIEW\'')->fetchAll();
 
-$pageTitle = 'DBMS Architecture & Live Lab - Admin - CineMagic';
+$pageTitle = 'Run Query - Admin - CineMagic';
 $isAdmin = true;
 $activeNav = 'dbms';
 $extraScripts = ['assets/admin.js'];
 require __DIR__ . '/../includes/header.php';
+$quickTables = ['movies', 'shows', 'bookings', 'booking_seats', 'users', 'screens', 'snacks', 'coupons', 'reviews', 'watchlist', 'v_movie_boxoffice', 'v_customer_loyalty', 'v_show_availability'];
 ?>
 
 <div class="page-head">
   <div>
-    <div class="section-eyebrow">Competition Showcase</div>
-    <h1>DBMS Architecture &amp; Live Lab</h1>
-    <p class="muted" style="margin: 0;">Live proof of 3NF Schema, Triggers, Stored Procedures, Functions, Views, Indexing &amp; ACID Concurrency.</p>
+    <div class="section-eyebrow">Live SQL Console &amp; DBMS Showcase</div>
+    <h1>Run Query</h1>
+    <p class="muted" style="margin: 0;">Execute live SQL queries, inspect 3NF Schema, Triggers, Stored Procedures, Views, EXPLAIN plans &amp; ACID proofs.</p>
   </div>
   <form method="post" action="<?= e(url('admin/backup.php')) ?>">
     <?= csrf_field() ?>
     <button type="submit" class="btn btn-primary">&#11015; Download Live .SQL Backup</button>
   </form>
 </div>
+
+<!-- 1. INTERACTIVE RUN QUERY SQL CONSOLE (AT TOP) -->
+<section id="sql-console" class="card" style="margin-bottom: 1.5rem;">
+  <div class="section-eyebrow">Live MariaDB / MySQL Executor</div>
+  <h2>Run SQL Query</h2>
+  <p class="muted" style="margin-bottom: 0.85rem;">Type any <code class="mono">SELECT</code>, <code class="mono">WITH</code>, <code class="mono">SHOW</code>, <code class="mono">DESC</code>, <code class="mono">EXPLAIN</code>, or <code class="mono">CALL sp_movie_analytics(1)</code> query (trailing <code class="mono">;</code> supported), or click a quick table / preset below.</p>
+
+  <div class="chip-row" style="margin-bottom: 0.65rem;">
+    <span class="muted" style="font-size: 0.78rem;">Presets:</span>
+    <?php foreach ($sqlPresets as $pKey => $pInfo): ?>
+      <form method="post" action="<?= e(url('admin/dbms.php#sql-console')) ?>" class="inline-form">
+        <?= csrf_field() ?>
+        <input type="hidden" name="demo" value="sql_console">
+        <input type="hidden" name="preset" value="<?= e($pKey) ?>">
+        <button type="submit" class="chip" style="min-height:34px; font-size:0.8rem;"><?= e($pInfo['label']) ?></button>
+      </form>
+    <?php endforeach; ?>
+  </div>
+
+  <div class="chip-row" style="margin-bottom: 0.9rem;">
+    <span class="muted" style="font-size: 0.78rem;">Quick Tables:</span>
+    <?php foreach ($quickTables as $qt): ?>
+      <form method="post" action="<?= e(url('admin/dbms.php#sql-console')) ?>" class="inline-form">
+        <?= csrf_field() ?>
+        <input type="hidden" name="demo" value="sql_console">
+        <input type="hidden" name="quick_table" value="<?= e($qt) ?>">
+        <button type="submit" class="chip mono" style="min-height:30px; padding:0.2rem 0.65rem; font-size:0.74rem;"><?= e($qt) ?></button>
+      </form>
+    <?php endforeach; ?>
+  </div>
+
+  <form method="post" action="<?= e(url('admin/dbms.php#sql-console')) ?>" class="form-grid">
+    <?= csrf_field() ?>
+    <input type="hidden" name="demo" value="sql_console">
+    <div class="field">
+      <label for="sql-query-box">SQL Query</label>
+      <textarea id="sql-query-box" name="sql_query" class="mono" style="min-height:115px; font-size:0.88rem;" placeholder="SELECT * FROM movies;"><?= e($sqlConsoleQuery) ?></textarea>
+    </div>
+    <div class="actions-row">
+      <button type="submit" class="btn btn-primary">&#9654; Run Query</button>
+      <a class="btn btn-ghost btn-sm" href="<?= e(url('admin/dbms.php')) ?>">Clear</a>
+    </div>
+  </form>
+
+  <?php if ($sqlConsoleError !== ''): ?>
+    <div class="flash flash-danger" style="margin-top: 0.9rem;"><?= e($sqlConsoleError) ?></div>
+  <?php elseif ($sqlConsoleRows !== null): ?>
+    <div class="muted mono" style="font-size: 0.82rem; margin: 0.9rem 0 0.5rem; color: var(--ok);">
+      &#10003; Query executed successfully &mdash; <?= count($sqlConsoleRows) ?> row<?= count($sqlConsoleRows) === 1 ? '' : 's' ?> returned in <?= e($sqlConsoleMs) ?> ms
+    </div>
+    <?php if (empty($sqlConsoleRows)): ?>
+      <p class="muted">Query succeeded with 0 rows.</p>
+    <?php else: ?>
+      <div class="table-scroll">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <?php foreach (array_keys($sqlConsoleRows[0]) as $colName): ?>
+                <th><?= e($colName) ?></th>
+              <?php endforeach; ?>
+            </tr>
+          </thead>
+          <tbody>
+            <?php foreach ($sqlConsoleRows as $r): ?>
+              <tr>
+                <?php foreach ($r as $colName => $val): ?>
+                  <td data-label="<?= e($colName) ?>" class="mono" style="font-size:0.82rem;"><?= e($val ?? 'NULL') ?></td>
+                <?php endforeach; ?>
+              </tr>
+            <?php endforeach; ?>
+          </tbody>
+        </table>
+      </div>
+    <?php endif; ?>
+  <?php endif; ?>
+</section>
 
 <!-- KPI Summary of Database Objects -->
 <section class="kpi-grid">
@@ -224,7 +312,7 @@ require __DIR__ . '/../includes/header.php';
   </div>
 </section>
 
-<!-- 1. LIVE INTERACTIVE ACID & TRIGGER PROOFS -->
+<!-- 2. LIVE INTERACTIVE ACID & TRIGGER PROOFS -->
 <section class="card" style="margin-bottom: 1.5rem;">
   <div class="section-eyebrow">Live Judge Demonstration</div>
   <h2>Interactive ACID Rollback &amp; Trigger Tests</h2>
@@ -261,68 +349,6 @@ require __DIR__ . '/../includes/header.php';
         </div>
       <?php endforeach; ?>
     </div>
-  <?php endif; ?>
-</section>
-
-<!-- 1B. INTERACTIVE READ-ONLY SQL PLAYGROUND -->
-<section id="sql-console" class="card" style="margin-bottom: 1.5rem;">
-  <div class="section-eyebrow">Judge Sandbox · Read-Only</div>
-  <h2>Interactive SQL Query Console</h2>
-  <p class="muted" style="margin-bottom: 0.85rem;">Run live <code class="mono">SELECT / SHOW / EXPLAIN</code> queries against the <code class="mono">cinema</code> database, or click a competition preset below.</p>
-
-  <div class="chip-row" style="margin-bottom: 0.9rem;">
-    <?php foreach ($sqlPresets as $pKey => $pInfo): ?>
-      <form method="post" action="<?= e(url('admin/dbms.php#sql-console')) ?>" class="inline-form">
-        <?= csrf_field() ?>
-        <input type="hidden" name="demo" value="sql_console">
-        <input type="hidden" name="preset" value="<?= e($pKey) ?>">
-        <button type="submit" class="chip"><?= e($pInfo['label']) ?></button>
-      </form>
-    <?php endforeach; ?>
-  </div>
-
-  <form method="post" action="<?= e(url('admin/dbms.php#sql-console')) ?>" class="form-grid">
-    <?= csrf_field() ?>
-    <input type="hidden" name="demo" value="sql_console">
-    <div class="field">
-      <label for="sql-query-box">SQL Query (Read-Only)</label>
-      <textarea id="sql-query-box" name="sql_query" class="mono" style="min-height:110px; font-size:0.86rem;" placeholder="SELECT * FROM v_movie_boxoffice ORDER BY boxoffice_revenue DESC"><?= e($sqlConsoleQuery) ?></textarea>
-    </div>
-    <div class="actions-row">
-      <button type="submit" class="btn btn-primary btn-sm">&#9654; Execute Query</button>
-    </div>
-  </form>
-
-  <?php if ($sqlConsoleError !== ''): ?>
-    <div class="flash flash-danger" style="margin-top: 0.9rem;"><?= e($sqlConsoleError) ?></div>
-  <?php elseif ($sqlConsoleRows !== null): ?>
-    <div class="muted mono" style="font-size: 0.8rem; margin: 0.9rem 0 0.5rem;">
-      Returned <?= count($sqlConsoleRows) ?> row<?= count($sqlConsoleRows) === 1 ? '' : 's' ?> in <?= e($sqlConsoleMs) ?> ms
-    </div>
-    <?php if (empty($sqlConsoleRows)): ?>
-      <p class="muted">Query succeeded with 0 rows.</p>
-    <?php else: ?>
-      <div class="table-scroll">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <?php foreach (array_keys($sqlConsoleRows[0]) as $colName): ?>
-                <th><?= e($colName) ?></th>
-              <?php endforeach; ?>
-            </tr>
-          </thead>
-          <tbody>
-            <?php foreach ($sqlConsoleRows as $r): ?>
-              <tr>
-                <?php foreach ($r as $colName => $val): ?>
-                  <td data-label="<?= e($colName) ?>" class="mono" style="font-size:0.82rem;"><?= e($val ?? 'NULL') ?></td>
-                <?php endforeach; ?>
-              </tr>
-            <?php endforeach; ?>
-          </tbody>
-        </table>
-      </div>
-    <?php endif; ?>
   <?php endif; ?>
 </section>
 
