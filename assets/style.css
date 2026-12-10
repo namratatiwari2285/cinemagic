@@ -936,7 +936,7 @@ h3 { font-size: clamp(1.12rem, 2.2vw, 1.38rem); }
   position: relative;
   z-index: 3;
   width: 100%;
-  padding: 2.2rem 1.4rem 3.8rem;
+  padding: 2rem 1.25rem 5rem;
   display: grid;
   gap: 1.5rem;
   align-items: center;
@@ -1089,13 +1089,15 @@ h3 { font-size: clamp(1.12rem, 2.2vw, 1.38rem); }
 }
 .hero-counter {
   font-family: var(--font-mono);
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   color: var(--yellow);
   letter-spacing: 0.08em;
-  background: rgba(8, 9, 13, 0.65);
+  background: rgba(8, 9, 13, 0.72);
   border: 1px solid rgba(255, 135, 61, 0.35);
   padding: 0.25rem 0.65rem;
   border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .hero-thumbs {
   display: none;
@@ -2941,6 +2943,8 @@ h3 { font-size: clamp(1.12rem, 2.2vw, 1.38rem); }
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--muted);
+  position: sticky;
+  left: 0;
 }
 .seat-tier-divider.tier-prime { color: #93C5FD; }
 .seat-tier-divider.tier-recliner { color: var(--yellow); }
