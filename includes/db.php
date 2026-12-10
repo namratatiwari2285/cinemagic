@@ -90,12 +90,12 @@ function db(): PDO
         http_response_code(503);
         echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
            . '<meta name="viewport" content="width=device-width, initial-scale=1">'
-           . '<title>Service Unavailable - CinePass</title>'
+           . '<title>Service Unavailable - CineMagic</title>'
            . '<style>body{margin:0;min-height:100vh;display:grid;place-items:center;'
-           . 'background:#0e0e12;color:#f2f2f2;font-family:system-ui,sans-serif;padding:24px;}'
-           . '.box{max-width:440px;background:#1a1a22;border:1px solid #2b2b38;border-radius:14px;'
-           . 'padding:28px;text-align:center;}h1{color:#f5b82e;margin-top:0;font-size:1.5rem;}'
-           . 'p{color:#9a9aa8;line-height:1.5;}</style></head>'
+           . 'background:#08090D;color:#F7F3ED;font-family:system-ui,sans-serif;padding:24px;}'
+           . '.box{max-width:440px;background:#151821;border:1px solid rgba(255,135,61,.3);border-radius:16px;'
+           . 'padding:28px;text-align:center;}h1{color:#FF873D;margin-top:0;font-size:1.5rem;}'
+           . 'p{color:#A3A7B2;line-height:1.5;}</style></head>'
            . '<body><div class="box"><h1>Service Temporarily Unavailable</h1>'
            . '<p>We are having trouble connecting to our box office right now. Please try again in a moment.</p>'
            . '</div></body></html>';
@@ -113,7 +113,7 @@ function app_base(): string
         return $base;
     }
     $script = str_replace('\\', '/', $_SERVER['SCRIPT_NAME'] ?? '');
-    if (preg_match('#^(.*?)/admin/[^/]+$#', $script, $m)) {
+    if (preg_match('#^(.*?)/(?:admin|api)/[^/]+$#', $script, $m)) {
         $base = $m[1];
     } else {
         $dir = rtrim(str_replace('\\', '/', dirname($script)), '/');
@@ -299,13 +299,75 @@ function poster_src(?string $url): string
     if ($u !== '' && preg_match('#^https?://#i', $u)) {
         return $u;
     }
+    if ($u !== '' && preg_match('#^assets/img/[a-zA-Z0-9._/-]+$#', $u) && !str_contains($u, '..')) {
+        return url($u);
+    }
     return url('assets/img/poster-fallback.svg');
+}
+
+/**
+ * Computes seat category and price for a 0-based row index inside a screen.
+ * Front rows (0..1): Classic (basePrice)
+ * Middle rows (2..totalRows-3): Prime (basePrice + 60)
+ * Back 2 rows (totalRows-2..totalRows-1): Recliner VIP (basePrice + 140)
+ */
+function seat_tier_for_row(int $rowIndex, int $totalRows, float $basePrice): array
+{
+    if ($totalRows <= 3) {
+        return ['key' => 'classic', 'label' => 'Classic', 'price' => round($basePrice, 2)];
+    }
+    if ($rowIndex >= ($totalRows - 2)) {
+        return ['key' => 'recliner', 'label' => 'Recliner VIP', 'price' => round($basePrice + 140.0, 2)];
+    }
+    if ($rowIndex >= 2) {
+        return ['key' => 'prime', 'label' => 'Prime', 'price' => round($basePrice + 60.0, 2)];
+    }
+    return ['key' => 'classic', 'label' => 'Classic', 'price' => round($basePrice, 2)];
+}
+
+/**
+ * Converts a YouTube watch/short/embed URL to a safe embed URL, or returns null.
+ */
+function youtube_embed_url(?string $rawUrl): ?string
+{
+    $u = trim((string)$rawUrl);
+    if ($u === '') {
+        return null;
+    }
+    if (preg_match('#(?:youtube\.com/watch\?v=|youtu\.be/|youtube\.com/embed/)([A-Za-z0-9_-]{11})#', $u, $m)) {
+        return 'https://www.youtube.com/embed/' . $m[1] . '?autoplay=1&rel=0';
+    }
+    return null;
+}
+
+/**
+ * Returns the creative CineMagic inline SVG brand icon.
+ */
+function cinemagic_icon_svg(int $size = 32): string
+{
+    static $uid = 0;
+    $uid++;
+    $g = 'cmg' . $uid;
+    return '<svg class="brand-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="' . $size . '" height="' . $size . '" aria-hidden="true">'
+         . '<defs><linearGradient id="' . $g . '" x1="0" y1="0" x2="1" y2="1">'
+         . '<stop offset="0%" stop-color="#FF3038"/><stop offset="30%" stop-color="#FF5938"/>'
+         . '<stop offset="58%" stop-color="#FF873D"/><stop offset="82%" stop-color="#FFB342"/>'
+         . '<stop offset="100%" stop-color="#FFE16A"/></linearGradient></defs>'
+         . '<rect width="64" height="64" rx="16" fill="#0D1018"/>'
+         . '<rect x="2.5" y="2.5" width="59" height="59" rx="13.5" fill="none" stroke="url(#' . $g . ')" stroke-width="2.4" stroke-opacity="0.75"/>'
+         . '<circle cx="32" cy="34" r="19" fill="none" stroke="url(#' . $g . ')" stroke-width="2.6" stroke-dasharray="10 4.5" stroke-linecap="round"/>'
+         . '<circle cx="32" cy="19" r="2.2" fill="#FFE16A"/><circle cx="18" cy="34" r="2.2" fill="#FF5938"/>'
+         . '<circle cx="46" cy="34" r="2.2" fill="#FFB342"/><circle cx="32" cy="49" r="2.2" fill="#FF873D"/>'
+         . '<path d="M32 22 L34.8 30.8 L43.5 34 L34.8 37.2 L32 46 L29.2 37.2 L20.5 34 L29.2 30.8 Z" fill="url(#' . $g . ')"/>'
+         . '<polygon points="30.5,30.5 36.2,34 30.5,37.5" fill="#08090D"/>'
+         . '<path d="M51 9 L52.3 12.7 L56 14 L52.3 15.3 L51 19 L49.7 15.3 L46 14 L49.7 12.7 Z" fill="#FFE16A"/>'
+         . '</svg>';
 }
 
 function render_error_page(int $code, string $title, string $message, bool $isAdmin = false): never
 {
     http_response_code($code);
-    $pageTitle = $title . ' - CinePass';
+    $pageTitle = $title . ' - CineMagic';
     require __DIR__ . '/header.php';
     echo '<section class="empty-state error-state">'
        . '<div class="error-code">' . (int)$code . '</div>'

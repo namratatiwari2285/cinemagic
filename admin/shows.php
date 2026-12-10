@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * Admin Shows management: schedule, edit (with booking lock), overlap check, cancel show, CSV export.
  */
@@ -269,7 +269,7 @@ $sortLink = static function (string $col) use ($result): string {
     return url('admin/shows.php?' . http_build_query($q));
 };
 
-$pageTitle = 'Shows - Admin - CinePass';
+$pageTitle = 'Shows - Admin - CineMagic';
 $isAdmin = true;
 $activeNav = 'shows';
 $extraScripts = ['assets/admin.js'];

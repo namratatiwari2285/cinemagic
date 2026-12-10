@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * Admin Bookings management: search/filter, view seat details, cancel confirmed future bookings, CSV export.
  */
@@ -157,7 +157,7 @@ $sortLink = static function (string $col) use ($result): string {
     return url('admin/bookings.php?' . http_build_query($q));
 };
 
-$pageTitle = 'Bookings - Admin - CinePass';
+$pageTitle = 'Bookings - Admin - CineMagic';
 $isAdmin = true;
 $activeNav = 'bookings';
 $extraScripts = ['assets/admin.js'];

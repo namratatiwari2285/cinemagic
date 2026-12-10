@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * User sign-in page with lockout protection, CSRF check, and safe `next` redirect.
  */
@@ -70,12 +70,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     }
 }
 
-$pageTitle = 'Sign In - CinePass';
+$pageTitle = 'Sign In - CineMagic';
 $activeNav = 'login';
 require __DIR__ . '/includes/header.php';
 ?>
 
 <section class="card auth-card">
+  <div class="section-eyebrow">CineMagic Account</div>
   <h1>Sign In</h1>
   <p class="muted">Access your tickets and complete seat reservations.</p>
 
@@ -97,7 +98,10 @@ require __DIR__ . '/includes/header.php';
 
     <div class="field <?= !empty($errors['password']) ? 'has-error' : '' ?>">
       <label for="login-password">Password</label>
-      <input type="password" id="login-password" name="password" autocomplete="current-password" required maxlength="72">
+      <div class="password-wrap">
+        <input type="password" id="login-password" name="password" autocomplete="current-password" required maxlength="72">
+        <button type="button" class="password-toggle-btn" data-toggle-password="login-password" aria-label="Show password" title="Show password">&#128065;</button>
+      </div>
       <div class="field-error" id="err-password"><?= e($errors['password'] ?? '') ?></div>
     </div>
 
@@ -105,7 +109,7 @@ require __DIR__ . '/includes/header.php';
   </form>
 
   <p class="muted" style="margin: 1rem 0 0; font-size: 0.9rem;">
-    New to CinePass?
+    New to CineMagic?
     <a href="<?= e(url('register.php' . ($next !== 'index.php' ? '?next=' . rawurlencode($next) : ''))) ?>">Create an account</a>
   </p>
 </section>

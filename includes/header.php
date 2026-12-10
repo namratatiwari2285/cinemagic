@@ -1,19 +1,16 @@
 <?php
 /**
- * Shared HTML <head>, navigation (public + admin variants), and flash container.
- * Optional variables before include:
- *   $pageTitle (string)
- *   $isAdmin (bool)
- *   $activeNav (string)
- *   $bookingStep (int 1..4) - renders the booking progress indicator on public flow pages
- *   $bodyClass (string)
+ * Shared HTML <head>, live cinematic background, CineMagic brand icon,
+ * live movie search bar, navigation (public + admin variants), and flash container.
  */
 
 $user = current_user();
 $isAdminPage = !empty($isAdmin);
-$pageTitle = $pageTitle ?? ($isAdminPage ? 'Admin - CinePass' : 'CinePass - Cinema Ticket Booking');
+$pageTitle = $pageTitle ?? ($isAdminPage ? 'Admin - CineMagic' : 'CineMagic — Every Frame. Pure Magic.');
 $activeNav = $activeNav ?? '';
 $bodyClass = $bodyClass ?? ($isAdminPage ? 'is-admin' : 'is-public');
+$mainClass = $mainClass ?? '';
+$csrfTokenValue = csrf_token();
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -24,20 +21,34 @@ $bodyClass = $bodyClass ?? ($isAdminPage ? 'is-admin' : 'is-public');
   <link rel="icon" type="image/svg+xml" href="<?= e(url('assets/img/favicon.svg')) ?>">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="<?= e(url('assets/style.css')) ?>">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="<?= e(url('assets/style.css?v=4')) ?>">
 </head>
-<body class="<?= e($bodyClass) ?>">
+<body class="<?= e($bodyClass) ?>"
+      data-csrf="<?= e($csrfTokenValue) ?>"
+      data-search-url="<?= e(url('api/search.php')) ?>"
+      data-watchlist-url="<?= e(url('api/watchlist.php')) ?>"
+      data-login-url="<?= e(url('login.php')) ?>">
   <a class="skip-link" href="#main-content">Skip to content</a>
+
+  <!-- Live Cinematic Animated Background -->
+  <div class="cinematic-bg" aria-hidden="true">
+    <div class="cinematic-wave wave-1"></div>
+    <div class="cinematic-wave wave-2"></div>
+    <div class="cinematic-wave wave-3"></div>
+    <div class="cinematic-sheen"></div>
+    <canvas id="reelora-particles" class="cinematic-particles"></canvas>
+    <div class="cinematic-grain"></div>
+  </div>
 
 <?php if ($isAdminPage): ?>
   <header class="admin-topbar">
-    <button type="button" class="btn btn-ghost nav-toggle" id="admin-menu-toggle" aria-expanded="false" aria-controls="admin-sidebar" aria-label="Toggle admin menu">
+    <button type="button" class="btn btn-ghost btn-sm nav-toggle" id="admin-menu-toggle" aria-expanded="false" aria-controls="admin-sidebar" aria-label="Toggle admin menu">
       <span aria-hidden="true">&#9776;</span> Menu
     </button>
     <a class="brand" href="<?= e(url('admin/index.php')) ?>">
-      <span class="brand-mark" aria-hidden="true"></span>
-      <span>CINEPASS <small>ADMIN</small></span>
+      <?= cinemagic_icon_svg(30) ?>
+      <span>Cine<span class="brand-dot">Magic</span> <small>ADMIN</small></span>
     </a>
     <a class="btn btn-ghost btn-sm" href="<?= e(url('index.php')) ?>">Public Site</a>
   </header>
@@ -46,8 +57,8 @@ $bodyClass = $bodyClass ?? ($isAdminPage ? 'is-admin' : 'is-public');
     <aside class="admin-sidebar" id="admin-sidebar" aria-label="Admin navigation">
       <div class="sidebar-brand">
         <a class="brand" href="<?= e(url('admin/index.php')) ?>">
-          <span class="brand-mark" aria-hidden="true"></span>
-          <span>CINEPASS <small>ADMIN</small></span>
+          <?= cinemagic_icon_svg(32) ?>
+          <span>Cine<span class="brand-dot">Magic</span> <small>ADMIN</small></span>
         </a>
       </div>
 
@@ -57,14 +68,17 @@ $bodyClass = $bodyClass ?? ($isAdminPage ? 'is-admin' : 'is-public');
         <a href="<?= e(url('admin/shows.php')) ?>" class="<?= $activeNav === 'shows' ? 'active' : '' ?>">Shows</a>
         <a href="<?= e(url('admin/screens.php')) ?>" class="<?= $activeNav === 'screens' ? 'active' : '' ?>">Screens</a>
         <a href="<?= e(url('admin/bookings.php')) ?>" class="<?= $activeNav === 'bookings' ? 'active' : '' ?>">Bookings</a>
+        <a href="<?= e(url('admin/checkin.php')) ?>" class="<?= $activeNav === 'checkin' ? 'active' : '' ?>">Gate Check-In</a>
+        <a href="<?= e(url('admin/coupons.php')) ?>" class="<?= $activeNav === 'coupons' ? 'active' : '' ?>">Coupons</a>
         <a href="<?= e(url('admin/users.php')) ?>" class="<?= $activeNav === 'users' ? 'active' : '' ?>">Users</a>
         <a href="<?= e(url('admin/reports.php')) ?>" class="<?= $activeNav === 'reports' ? 'active' : '' ?>">Reports</a>
         <a href="<?= e(url('admin/audit.php')) ?>" class="<?= $activeNav === 'audit' ? 'active' : '' ?>">Audit Log</a>
+        <a href="<?= e(url('admin/dbms.php')) ?>" class="<?= $activeNav === 'dbms' ? 'active' : '' ?>">DBMS Lab &#9733;</a>
       </nav>
 
       <div class="sidebar-footer">
         <div class="sidebar-user">
-          <div class="muted">Signed in as</div>
+          <div class="muted" style="font-size: 0.78rem;">Signed in as</div>
           <strong><?= e($user['name'] ?? '') ?></strong>
         </div>
         <div class="sidebar-actions">
@@ -83,11 +97,27 @@ $bodyClass = $bodyClass ?? ($isAdminPage ? 'is-admin' : 'is-public');
   <header class="site-header">
     <div class="container nav-bar">
       <a class="brand" href="<?= e(url('index.php')) ?>">
-        <span class="brand-mark" aria-hidden="true"></span>
-        <span>CINEPASS</span>
+        <?= cinemagic_icon_svg(34) ?>
+        <span>Cine<span class="brand-dot">Magic</span></span>
       </a>
 
-      <button type="button" class="btn btn-ghost nav-toggle" id="public-menu-toggle" aria-expanded="false" aria-controls="public-nav" aria-label="Toggle navigation menu">
+      <!-- Live Movie Search Bar -->
+      <div class="nav-search" role="search">
+        <form action="<?= e(url('index.php')) ?>" method="get" class="nav-search-form" autocomplete="off">
+          <input type="search"
+                 id="live-search-input"
+                 name="q"
+                 value="<?= e((string)($_GET['q'] ?? '')) ?>"
+                 placeholder="Search movies, genres, languages..."
+                 aria-label="Search movies"
+                 aria-autocomplete="list"
+                 aria-controls="live-search-results">
+          <button type="submit" class="nav-search-btn" aria-label="Search">&#128269;</button>
+        </form>
+        <div id="live-search-results" class="search-dropdown" role="listbox" aria-label="Search suggestions"></div>
+      </div>
+
+      <button type="button" class="btn btn-ghost btn-sm nav-toggle" id="public-menu-toggle" aria-expanded="false" aria-controls="public-nav" aria-label="Toggle navigation menu">
         <span aria-hidden="true">&#9776;</span>
       </button>
 
@@ -95,6 +125,7 @@ $bodyClass = $bodyClass ?? ($isAdminPage ? 'is-admin' : 'is-public');
         <a href="<?= e(url('index.php')) ?>" class="<?= $activeNav === 'now' ? 'active' : '' ?>">Now Showing</a>
         <a href="<?= e(url('index.php?tab=coming')) ?>" class="<?= $activeNav === 'coming' ? 'active' : '' ?>">Coming Soon</a>
         <?php if ($user): ?>
+          <a href="<?= e(url('watchlist.php')) ?>" class="<?= $activeNav === 'watchlist' ? 'active' : '' ?>">Watchlist</a>
           <a href="<?= e(url('my-tickets.php')) ?>" class="<?= $activeNav === 'tickets' ? 'active' : '' ?>">My Tickets</a>
           <?php if ($user['role'] === 'admin'): ?>
             <a href="<?= e(url('admin/index.php')) ?>" class="nav-admin-link">Admin</a>
@@ -138,7 +169,7 @@ $bodyClass = $bodyClass ?? ($isAdminPage ? 'is-admin' : 'is-public');
     <?php endif; ?>
   </header>
 
-  <main id="main-content" class="site-main" tabindex="-1">
+  <main id="main-content" class="site-main <?= e($mainClass) ?>" tabindex="-1">
     <div class="container">
       <?= show_flash() ?>
 <?php endif; ?>

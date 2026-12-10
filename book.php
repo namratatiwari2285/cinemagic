@@ -1,7 +1,8 @@
 <?php
 /**
  * Booking creation endpoint (POST only).
- * Validates CSRF, auth, show cutoff, seat coordinates, and reserves seats inside an atomic transaction.
+ * Validates CSRF, auth, show cutoff, tiered seat pricing, snacks add-ons, promo coupons,
+ * payment method, and reserves seats inside an atomic transaction.
  */
 
 require_once __DIR__ . '/includes/auth.php';
@@ -110,7 +111,10 @@ if (count($seats) > MAX_SEATS_PER_BOOKING) {
 
 $maxRow = max(1, min(26, (int)$show['total_rows']));
 $maxCol = max(1, min(30, (int)$show['seats_per_row']));
+$basePrice = (float)$show['price'];
 
+$seatPricesMap = [];
+$seatsSubtotal = 0.0;
 foreach ($seats as $seat) {
     if (!preg_match('/^([A-Z])([1-9][0-9]?)$/', $seat, $m)) {
         flash('Invalid seat code: ' . $seat, 'danger');
@@ -122,11 +126,74 @@ foreach ($seats as $seat) {
         flash('Seat ' . $seat . ' does not exist in this auditorium.', 'danger');
         redirect(url('seats.php?show=' . $showId));
     }
+    $tier = seat_tier_for_row($rowNum - 1, $maxRow, $basePrice);
+    $seatPricesMap[$seat] = $tier['price'];
+    $seatsSubtotal += $tier['price'];
 }
 
-// 4. Compute price strictly server-side
-$unitPrice = (float)$show['price'];
-$totalAmount = round($unitPrice * count($seats), 2);
+// 4. Validate optional snacks add-ons server-side
+$snacksToInsert = [];
+$snacksTotal = 0.0;
+$rawSnacksJson = $_POST['snacks_json'] ?? '';
+if (is_string($rawSnacksJson) && trim($rawSnacksJson) !== '') {
+    $decodedSnacks = json_decode($rawSnacksJson, true);
+    if (is_array($decodedSnacks)) {
+        $wantedIds = [];
+        foreach ($decodedSnacks as $sid => $qty) {
+            $idInt = filter_var($sid, FILTER_VALIDATE_INT);
+            $qtyInt = filter_var($qty, FILTER_VALIDATE_INT);
+            if ($idInt && $idInt > 0 && $qtyInt && $qtyInt > 0 && $qtyInt <= 10) {
+                $wantedIds[$idInt] = $qtyInt;
+            }
+        }
+        if (!empty($wantedIds)) {
+            $ph = implode(',', array_fill(0, count($wantedIds), '?'));
+            $snStmt = $pdo->prepare("SELECT id, price FROM snacks WHERE is_active = 1 AND id IN ($ph)");
+            $snStmt->execute(array_keys($wantedIds));
+            foreach ($snStmt->fetchAll() as $snRow) {
+                $sid = (int)$snRow['id'];
+                $q = $wantedIds[$sid];
+                $uPrice = (float)$snRow['price'];
+                $snacksToInsert[] = ['snack_id' => $sid, 'qty' => $q, 'unit_price' => $uPrice];
+                $snacksTotal += round($uPrice * $q, 2);
+            }
+        }
+    }
+}
+
+// 5. Validate optional promo code strictly server-side
+$subtotalBeforeDiscount = round($seatsSubtotal + $snacksTotal, 2);
+$discountAmount = 0.0;
+$appliedPromoCode = null;
+$rawPromo = strtoupper(trim((string)($_POST['promo_code'] ?? '')));
+if ($rawPromo !== '') {
+    $cpStmt = $pdo->prepare('SELECT * FROM coupons WHERE UPPER(code) = ? AND is_active = 1 LIMIT 1');
+    $cpStmt->execute([$rawPromo]);
+    $coupon = $cpStmt->fetch();
+    if ($coupon) {
+        $notExpired = empty($coupon['expires_at']) || strtotime($coupon['expires_at'] . ' 23:59:59') >= time();
+        if ($notExpired && $subtotalBeforeDiscount >= (float)$coupon['min_amount']) {
+            if ($coupon['discount_type'] === 'percent') {
+                $disc = round($subtotalBeforeDiscount * ((float)$coupon['discount_value'] / 100.0), 2);
+                if ($coupon['max_discount'] !== null && (float)$coupon['max_discount'] > 0) {
+                    $disc = min($disc, (float)$coupon['max_discount']);
+                }
+            } else {
+                $disc = round((float)$coupon['discount_value'], 2);
+            }
+            $discountAmount = min($disc, $subtotalBeforeDiscount);
+            $appliedPromoCode = $coupon['code'];
+        }
+    }
+}
+
+$wantRedeemPoints = (($_POST['redeem_points'] ?? '0') === '1');
+$pointsRedeemed = 0;
+$pointsDiscount = 0.0;
+$totalAmount = round(max(0.0, $subtotalBeforeDiscount - $discountAmount), 2);
+
+$rawPay = trim((string)($_POST['payment_method'] ?? 'UPI'));
+$paymentMethod = in_array($rawPay, ['UPI', 'Card', 'Wallet'], true) ? $rawPay : 'UPI';
 
 // Helper to generate an 8-char human-friendly booking code
 $generateCode = static function (): string {
@@ -139,12 +206,11 @@ $generateCode = static function (): string {
     return $code;
 };
 
-// 5. Atomic transaction
+// 6. Atomic transaction
 $bookingCode = '';
 try {
     $pdo->beginTransaction();
 
-    // Re-check show & cutoff inside transaction
     $recheck = $pdo->prepare('SELECT show_time, is_active FROM shows WHERE id = ? FOR UPDATE');
     $recheck->execute([$showId]);
     $lockedShow = $recheck->fetch();
@@ -154,10 +220,26 @@ try {
         redirect(url('movie.php?id=' . (int)$show['movie_id']), 303);
     }
 
+    // Lock user row and redeem Magic Loyalty Points atomically (1 pt = ₹5)
+    if ($wantRedeemPoints && $totalAmount > 0) {
+        $uLock = $pdo->prepare('SELECT loyalty_points FROM users WHERE id = ? FOR UPDATE');
+        $uLock->execute([(int)$user['id']]);
+        $availPts = max(0, (int)$uLock->fetchColumn());
+        $maxPtsByAmt = (int)floor($totalAmount / 5.0);
+        $pointsRedeemed = min($availPts, $maxPtsByAmt);
+        if ($pointsRedeemed > 0) {
+            $pointsDiscount = round($pointsRedeemed * 5.0, 2);
+            $discountAmount = round($discountAmount + $pointsDiscount, 2);
+            $totalAmount = round(max(0.0, $totalAmount - $pointsDiscount), 2);
+            $deduct = $pdo->prepare('UPDATE users SET loyalty_points = loyalty_points - ? WHERE id = ?');
+            $deduct->execute([$pointsRedeemed, (int)$user['id']]);
+        }
+    }
+
     $insertedBookingId = 0;
     $insBooking = $pdo->prepare('
-        INSERT INTO bookings (booking_code, user_id, show_id, total_amount, status, request_token)
-        VALUES (?, ?, ?, ?, \'confirmed\', ?)
+        INSERT INTO bookings (booking_code, user_id, show_id, snacks_total, discount_amount, points_redeemed, promo_code, payment_method, total_amount, status, request_token)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, \'confirmed\', ?)
     ');
 
     for ($attempt = 0; $attempt < 3; $attempt++) {
@@ -167,6 +249,11 @@ try {
                 $bookingCode,
                 (int)$user['id'],
                 $showId,
+                $snacksTotal,
+                $discountAmount,
+                $pointsRedeemed,
+                $appliedPromoCode,
+                $paymentMethod,
                 $totalAmount,
                 $requestToken,
             ]);
@@ -200,7 +287,17 @@ try {
         VALUES (?, ?, ?, ?, 1)
     ');
     foreach ($seats as $seat) {
-        $insSeat->execute([$insertedBookingId, $showId, $seat, $unitPrice]);
+        $insSeat->execute([$insertedBookingId, $showId, $seat, $seatPricesMap[$seat]]);
+    }
+
+    if (!empty($snacksToInsert)) {
+        $insSnack = $pdo->prepare('
+            INSERT INTO booking_snacks (booking_id, snack_id, qty, unit_price)
+            VALUES (?, ?, ?, ?)
+        ');
+        foreach ($snacksToInsert as $sn) {
+            $insSnack->execute([$insertedBookingId, $sn['snack_id'], $sn['qty'], $sn['unit_price']]);
+        }
     }
 
     $pdo->commit();
@@ -209,7 +306,6 @@ try {
         $pdo->rollBack();
     }
     if ($ex->getCode() === '23000' && str_contains($ex->getMessage(), 'uniq_active_seat')) {
-        // Find which requested seats are already held so we can restore the rest
         $placeholders = implode(',', array_fill(0, count($seats), '?'));
         $takenStmt = $pdo->prepare("SELECT seat_label FROM booking_seats WHERE show_id = ? AND active = 1 AND seat_label IN ($placeholders)");
         $takenStmt->execute(array_merge([$showId], $seats));
@@ -223,7 +319,7 @@ try {
         redirect(url('seats.php?show=' . $showId), 303);
     }
 
-    error_log('[CinePass Booking PDO Error] ' . $ex->getMessage());
+    error_log('[CineMagic Booking PDO Error] ' . $ex->getMessage());
     $_SESSION['restore_seats'][$showId] = $seats;
     flash('Something went wrong, try again.', 'danger');
     redirect(url('seats.php?show=' . $showId), 303);
@@ -231,13 +327,13 @@ try {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
-    error_log('[CinePass Booking Error] ' . $ex->getMessage());
+    error_log('[CineMagic Booking Error] ' . $ex->getMessage());
     $_SESSION['restore_seats'][$showId] = $seats;
     flash('Something went wrong, try again.', 'danger');
     redirect(url('seats.php?show=' . $showId), 303);
 }
 
-audit('booking_create', 'Booked ' . $bookingCode . ' (show #' . $showId . ': ' . implode(',', $seats) . ')', (int)$user['id']);
+audit('booking_create', 'Booked ' . $bookingCode . ' (show #' . $showId . ': ' . implode(',', $seats) . ', pay=' . $paymentMethod . ')', (int)$user['id']);
 unset($_SESSION['restore_seats'][$showId]);
 
 redirect(url('ticket.php?code=' . rawurlencode($bookingCode)), 303);

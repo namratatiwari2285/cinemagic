@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * Admin Screens (Halls) management: add/edit rows x seats x aisle,
  * blocks dimension changes when future active shows have confirmed bookings, live mini grid preview.
@@ -163,7 +163,7 @@ $sortLink = static function (string $col) use ($result): string {
     return url('admin/screens.php?' . http_build_query($q));
 };
 
-$pageTitle = 'Screens - Admin - CinePass';
+$pageTitle = 'Screens - Admin - CineMagic';
 $isAdmin = true;
 $activeNav = 'screens';
 $extraScripts = ['assets/admin.js'];

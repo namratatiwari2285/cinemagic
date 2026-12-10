@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * User registration page with client + server validation and automatic sign-in.
  */
@@ -71,14 +71,15 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     }
 }
 
-$pageTitle = 'Create Account - CinePass';
+$pageTitle = 'Create Account - CineMagic';
 $activeNav = 'register';
 require __DIR__ . '/includes/header.php';
 ?>
 
 <section class="card auth-card">
+  <div class="section-eyebrow">CineMagic Membership</div>
   <h1>Create Account</h1>
-  <p class="muted">Join CinePass to book seats and view digital tickets anytime.</p>
+  <p class="muted">Join CineMagic to book seats and view digital tickets anytime.</p>
 
   <?php if (!empty($errors['general'])): ?>
     <div class="flash flash-danger" role="alert" style="margin-bottom: 1rem;">
@@ -104,13 +105,19 @@ require __DIR__ . '/includes/header.php';
 
     <div class="field <?= !empty($errors['password']) ? 'has-error' : '' ?>">
       <label for="reg-password">Password (6&ndash;72 chars)</label>
-      <input type="password" id="reg-password" name="password" autocomplete="new-password" required minlength="6" maxlength="72">
+      <div class="password-wrap">
+        <input type="password" id="reg-password" name="password" autocomplete="new-password" required minlength="6" maxlength="72">
+        <button type="button" class="password-toggle-btn" data-toggle-password="reg-password" aria-label="Show password" title="Show password">&#128065;</button>
+      </div>
       <div class="field-error" id="err-password"><?= e($errors['password'] ?? '') ?></div>
     </div>
 
     <div class="field <?= !empty($errors['confirm_password']) ? 'has-error' : '' ?>">
       <label for="reg-confirm">Confirm Password</label>
-      <input type="password" id="reg-confirm" name="confirm_password" autocomplete="new-password" required minlength="6" maxlength="72">
+      <div class="password-wrap">
+        <input type="password" id="reg-confirm" name="confirm_password" autocomplete="new-password" required minlength="6" maxlength="72">
+        <button type="button" class="password-toggle-btn" data-toggle-password="reg-confirm" aria-label="Show confirm password" title="Show password">&#128065;</button>
+      </div>
       <div class="field-error" id="err-confirm"><?= e($errors['confirm_password'] ?? '') ?></div>
     </div>
 

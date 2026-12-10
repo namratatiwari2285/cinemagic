@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * Admin Users management: search/filter, booking history, block/unblock, promote/demote, unlock.
  * Protects against self-block/demote and removing the last active admin. Never exposes password_hash.
@@ -162,7 +162,7 @@ $sortLink = static function (string $col) use ($result): string {
     return url('admin/users.php?' . http_build_query($q));
 };
 
-$pageTitle = 'Users - Admin - CinePass';
+$pageTitle = 'Users - Admin - CineMagic';
 $isAdmin = true;
 $activeNav = 'users';
 $extraScripts = ['assets/admin.js'];

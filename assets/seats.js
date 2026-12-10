@@ -1,21 +1,24 @@
 /**
- * Interactive seat selection, quick-pick groups, keyboard grid navigation,
- * live 12s availability polling, and sessionStorage persistence.
+ * CineMagic Interactive Seat Selection:
+ * Tiered pricing (Classic / Prime / Recliner VIP), Quick-Pick groups, Keyboard navigation,
+ * Live 12s polling, Snacks & Combos stepper, Real Promo Code validation, and Payment Checkout Modal.
  */
 (function () {
   var app = document.getElementById('seat-app');
   if (!app) return;
 
   var showId = app.dataset.showId;
-  var seatPrice = parseFloat(app.dataset.price || '0');
+  var basePrice = parseFloat(app.dataset.price || '0');
   var maxSeats = parseInt(app.dataset.maxSeats || '8', 10);
   var totalRows = parseInt(app.dataset.rows || '1', 10);
   var totalCols = parseInt(app.dataset.cols || '1', 10);
   var aisleAfter = parseInt(app.dataset.aisleAfter || '0', 10);
   var pollUrl = app.dataset.pollUrl || '';
+  var couponUrl = app.dataset.couponUrl || '';
   var isGuest = app.dataset.isGuest === '1';
   var loginUrl = app.dataset.loginUrl || 'login.php';
   var storageKey = 'cinepass_seats_' + showId;
+  var csrfToken = document.body.dataset.csrf || '';
 
   var seatGrid = document.getElementById('seat-grid');
   var stubPanel = document.getElementById('stub-panel');
@@ -23,13 +26,41 @@
   var stubMobileSummary = document.getElementById('stub-mobile-summary');
   var stubCountEl = document.getElementById('stub-count');
   var stubSeatsEl = document.getElementById('stub-seats');
+  var stubSeatsSubEl = document.getElementById('stub-seats-sub');
+  var stubSnacksRow = document.getElementById('stub-snacks-row');
+  var stubSnacksSubEl = document.getElementById('stub-snacks-sub');
+  var stubDiscountRow = document.getElementById('stub-discount-row');
+  var stubPromoLabel = document.getElementById('stub-promo-label');
+  var stubDiscountVal = document.getElementById('stub-discount-val');
+  var stubPointsRow = document.getElementById('stub-points-row');
+  var stubPointsUsed = document.getElementById('stub-points-used');
+  var stubPointsVal = document.getElementById('stub-points-val');
+  var redeemPointsChk = document.getElementById('redeem-points-chk');
+  var redeemPointsInput = document.getElementById('redeem-points-input');
   var stubTotalEl = document.getElementById('stub-total');
+
   var seatsInput = document.getElementById('seats-input');
+  var snacksInput = document.getElementById('snacks-input');
+  var promoCodeInput = document.getElementById('promo-code-input');
+  var paymentMethodInput = document.getElementById('payment-method-input');
+
+  var promoInput = document.getElementById('promo-input');
+  var promoApplyBtn = document.getElementById('promo-apply-btn');
+  var promoMsg = document.getElementById('promo-msg');
+
   var desktopBtn = document.getElementById('desktop-continue-btn');
   var mobileBtn = document.getElementById('mobile-continue-btn');
   var bookingForm = document.getElementById('booking-form');
   var pollBanner = document.getElementById('poll-banner');
   var liveAnnouncer = document.getElementById('seat-live-announcer');
+
+  // Payment modal elements
+  var payModal = document.getElementById('payment-modal');
+  var paySeatsText = document.getElementById('pay-seats-text');
+  var payTotalText = document.getElementById('pay-total-text');
+  var payConfirmBtn = document.getElementById('pay-confirm-btn');
+  var payCancelBtn = document.getElementById('pay-cancel-btn');
+  var payCloseBtn = document.getElementById('pay-close-btn');
 
   var seatButtons = Array.prototype.slice.call(seatGrid.querySelectorAll('.seat-hit'));
   var buttonByLabel = {};
@@ -48,8 +79,17 @@
   });
 
   var selected = [];
+  var snackQty = {}; // snackId -> qty
+  var snackPrices = {}; // snackId -> price
+  var appliedCoupon = null; // { code, discount }
   var isClosed = false;
   var isSubmitting = false;
+
+  document.querySelectorAll('.snack-card').forEach(function (card) {
+    var sid = card.dataset.snackId;
+    snackPrices[sid] = parseFloat(card.dataset.snackPrice || '0');
+    snackQty[sid] = 0;
+  });
 
   function formatINR(amount) {
     var fixed = Math.abs(amount).toFixed(2);
@@ -71,12 +111,51 @@
     });
   }
 
+  function getSeatPrice(label) {
+    var btn = buttonByLabel[label];
+    if (btn && btn.dataset.seatPrice) {
+      return parseFloat(btn.dataset.seatPrice);
+    }
+    return basePrice;
+  }
+
+  function computeTotals() {
+    var seatsSub = 0;
+    selected.forEach(function (lbl) {
+      seatsSub += getSeatPrice(lbl);
+    });
+    var snacksSub = 0;
+    Object.keys(snackQty).forEach(function (sid) {
+      var q = snackQty[sid] || 0;
+      if (q > 0) snacksSub += q * (snackPrices[sid] || 0);
+    });
+    var subtotal = seatsSub + snacksSub;
+    var discount = appliedCoupon ? Math.min(appliedCoupon.discount, subtotal) : 0;
+    var afterPromo = Math.max(0, subtotal - discount);
+    var pointsUsed = 0;
+    var pointsDiscount = 0;
+    if (redeemPointsChk && redeemPointsChk.checked && afterPromo > 0) {
+      var availPts = parseInt(redeemPointsChk.dataset.userPoints || '0', 10);
+      var maxPtsByAmt = Math.floor(afterPromo / 5);
+      pointsUsed = Math.max(0, Math.min(availPts, maxPtsByAmt));
+      pointsDiscount = pointsUsed * 5;
+    }
+    var grandTotal = Math.max(0, afterPromo - pointsDiscount);
+    return {
+      seatsSub: seatsSub,
+      snacksSub: snacksSub,
+      subtotal: subtotal,
+      discount: discount,
+      pointsUsed: pointsUsed,
+      pointsDiscount: pointsDiscount,
+      grandTotal: grandTotal
+    };
+  }
+
   function saveSelection() {
     try {
       sessionStorage.setItem(storageKey, JSON.stringify(selected));
-    } catch (err) {
-      // Ignore storage quota errors
-    }
+    } catch (err) {}
   }
 
   function updateUI(announce) {
@@ -86,6 +165,8 @@
     seatButtons.forEach(function (btn) {
       var label = btn.dataset.seat;
       var col = btn.dataset.col;
+      var price = getSeatPrice(label);
+      var tier = btn.dataset.tier || 'Classic';
       var shape = btn.querySelector('.seat-shape');
       var taken = btn.classList.contains('is-taken');
       var isSel = !taken && selected.indexOf(label) !== -1;
@@ -97,7 +178,7 @@
         btn.disabled = true;
         btn.setAttribute('tabindex', '-1');
         if (shape) shape.innerHTML = '&times;';
-        btn.setAttribute('aria-label', 'Row ' + label.charAt(0) + ' seat ' + col + ', taken, ' + formatINR(seatPrice));
+        btn.setAttribute('aria-label', 'Row ' + label.charAt(0) + ' seat ' + col + ', taken');
       } else if (isClosed) {
         btn.disabled = true;
         if (shape) shape.textContent = isSel ? '✓' : col;
@@ -107,22 +188,62 @@
         if (shape) shape.textContent = isSel ? '✓' : col;
         btn.setAttribute(
           'aria-label',
-          'Row ' + label.charAt(0) + ' seat ' + col + ', ' + (isSel ? 'selected' : 'available') + ', ' + formatINR(seatPrice)
+          'Row ' + label.charAt(0) + ' seat ' + col + ', ' + tier + ', ' + (isSel ? 'selected' : 'available') + ', ' + formatINR(price)
         );
       }
     });
 
     var count = selected.length;
-    var totalStr = formatINR(count * seatPrice);
+    var totals = computeTotals();
     var seatListStr = count > 0 ? selected.join(', ') : '—';
 
     if (stubCountEl) stubCountEl.textContent = String(count);
     if (stubSeatsEl) stubSeatsEl.textContent = seatListStr;
+    if (stubSeatsSubEl) stubSeatsSubEl.textContent = formatINR(totals.seatsSub);
+
+    if (stubSnacksRow && stubSnacksSubEl) {
+      stubSnacksRow.style.display = totals.snacksSub > 0 ? '' : 'none';
+      stubSnacksSubEl.textContent = formatINR(totals.snacksSub);
+    }
+    if (stubDiscountRow && stubDiscountVal && stubPromoLabel) {
+      if (appliedCoupon && totals.discount > 0) {
+        stubDiscountRow.style.display = '';
+        stubPromoLabel.textContent = appliedCoupon.code;
+        stubDiscountVal.textContent = '-' + formatINR(totals.discount);
+      } else {
+        stubDiscountRow.style.display = 'none';
+      }
+    }
+    if (stubPointsRow && stubPointsUsed && stubPointsVal) {
+      if (totals.pointsUsed > 0) {
+        stubPointsRow.style.display = '';
+        stubPointsUsed.textContent = String(totals.pointsUsed);
+        stubPointsVal.textContent = '-' + formatINR(totals.pointsDiscount);
+      } else {
+        stubPointsRow.style.display = 'none';
+      }
+    }
+    if (redeemPointsInput) {
+      redeemPointsInput.value = (redeemPointsChk && redeemPointsChk.checked && totals.pointsUsed > 0) ? '1' : '0';
+    }
+
+    var totalStr = formatINR(totals.grandTotal);
     if (stubTotalEl) stubTotalEl.textContent = totalStr;
     if (stubMobileSummary) {
       stubMobileSummary.textContent = count + (count === 1 ? ' seat · ' : ' seats · ') + totalStr;
     }
+
     if (seatsInput) seatsInput.value = selected.join(',');
+    if (snacksInput) {
+      var cleanSnacks = {};
+      Object.keys(snackQty).forEach(function (sid) {
+        if (snackQty[sid] > 0) cleanSnacks[sid] = snackQty[sid];
+      });
+      snacksInput.value = JSON.stringify(cleanSnacks);
+    }
+    if (promoCodeInput) {
+      promoCodeInput.value = appliedCoupon ? appliedCoupon.code : '';
+    }
 
     var disabled = isClosed || count === 0 || isSubmitting;
     if (desktopBtn) desktopBtn.disabled = disabled;
@@ -130,6 +251,16 @@
 
     if (announce && liveAnnouncer) {
       liveAnnouncer.textContent = count + (count === 1 ? ' seat selected, ' : ' seats selected, ') + totalStr;
+    }
+  }
+
+  function clearCouponSilently() {
+    if (appliedCoupon) {
+      appliedCoupon = null;
+      if (promoMsg) {
+        promoMsg.textContent = 'Selection changed — re-apply promo code if needed.';
+        promoMsg.className = 'promo-msg muted';
+      }
     }
   }
 
@@ -141,6 +272,7 @@
     var idx = selected.indexOf(label);
     if (idx !== -1) {
       selected.splice(idx, 1);
+      clearCouponSilently();
       updateUI(true);
       return;
     }
@@ -151,17 +283,18 @@
       return;
     }
     selected.push(label);
+    clearCouponSilently();
     updateUI(true);
   }
 
-  // Click handler
+  // Seat grid click
   seatGrid.addEventListener('click', function (ev) {
     var btn = ev.target.closest('.seat-hit');
     if (!btn || btn.disabled) return;
     toggleSeat(btn.dataset.seat);
   });
 
-  // Keyboard arrow navigation across non-taken seats
+  // Keyboard arrow navigation
   seatGrid.addEventListener('keydown', function (ev) {
     var btn = ev.target.closest('.seat-hit');
     if (!btn) return;
@@ -189,6 +322,91 @@
     }
   });
 
+  // Snacks stepper interactions
+  document.querySelectorAll('.snack-card').forEach(function (card) {
+    var sid = card.dataset.snackId;
+    var qtyEl = card.querySelector('[data-snack-qty]');
+    var inc = card.querySelector('.snack-inc');
+    var dec = card.querySelector('.snack-dec');
+
+    if (inc) {
+      inc.addEventListener('click', function () {
+        if ((snackQty[sid] || 0) >= 10) return;
+        snackQty[sid] = (snackQty[sid] || 0) + 1;
+        if (qtyEl) qtyEl.textContent = String(snackQty[sid]);
+        card.classList.toggle('is-active', snackQty[sid] > 0);
+        clearCouponSilently();
+        updateUI(false);
+      });
+    }
+    if (dec) {
+      dec.addEventListener('click', function () {
+        if ((snackQty[sid] || 0) <= 0) return;
+        snackQty[sid] = snackQty[sid] - 1;
+        if (qtyEl) qtyEl.textContent = String(snackQty[sid]);
+        card.classList.toggle('is-active', snackQty[sid] > 0);
+        clearCouponSilently();
+        updateUI(false);
+      });
+    }
+  });
+
+  // Promo code validation
+  if (promoApplyBtn && promoInput && couponUrl) {
+    promoApplyBtn.addEventListener('click', function () {
+      var code = promoInput.value.trim().toUpperCase();
+      if (!code) {
+        if (promoMsg) {
+          promoMsg.textContent = 'Enter a promo code first.';
+          promoMsg.className = 'promo-msg is-err';
+        }
+        return;
+      }
+      var totals = computeTotals();
+      if (totals.seatsSub <= 0) {
+        if (promoMsg) {
+          promoMsg.textContent = 'Please select at least 1 seat first.';
+          promoMsg.className = 'promo-msg is-err';
+        }
+        return;
+      }
+      var fd = new FormData();
+      fd.append('csrf_token', csrfToken);
+      fd.append('code', code);
+      fd.append('subtotal', totals.subtotal.toFixed(2));
+
+      promoApplyBtn.disabled = true;
+      fetch(couponUrl, { method: 'POST', body: fd, credentials: 'same-origin' })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          if (data && data.ok) {
+            appliedCoupon = { code: data.code, discount: parseFloat(data.discount || '0') };
+            if (promoMsg) {
+              promoMsg.textContent = data.message || 'Promo applied!';
+              promoMsg.className = 'promo-msg is-ok';
+            }
+            if (window.cineToast) window.cineToast(data.message || 'Promo applied!', 'ok');
+          } else {
+            appliedCoupon = null;
+            if (promoMsg) {
+              promoMsg.textContent = (data && data.message) ? data.message : 'Invalid promo code.';
+              promoMsg.className = 'promo-msg is-err';
+            }
+          }
+          updateUI(false);
+        })
+        .catch(function () {
+          if (promoMsg) {
+            promoMsg.textContent = 'Could not verify promo code right now.';
+            promoMsg.className = 'promo-msg is-err';
+          }
+        })
+        .finally(function () {
+          promoApplyBtn.disabled = false;
+        });
+    });
+  }
+
   // Quick-pick helpers
   function isAvailable(r, c) {
     var btn = buttonMatrix[r] && buttonMatrix[r][c];
@@ -199,9 +417,7 @@
     var mid = (totalRows - 1) / 2;
     var rows = [];
     for (var r = 0; r < totalRows; r++) rows.push(r);
-    rows.sort(function (a, b) {
-      return Math.abs(a - mid) - Math.abs(b - mid);
-    });
+    rows.sort(function (a, b) { return Math.abs(a - mid) - Math.abs(b - mid); });
     return rows;
   }
 
@@ -215,16 +431,10 @@
       var rowDist = Math.abs(r - (totalRows - 1) / 2);
       for (var start = 1; start <= totalCols - count + 1; start++) {
         var end = start + count - 1;
-        // Never cross an aisle
-        if (aisleAfter > 0 && start <= aisleAfter && end > aisleAfter) {
-          continue;
-        }
+        if (aisleAfter > 0 && start <= aisleAfter && end > aisleAfter) continue;
         var ok = true;
         for (var c = start; c <= end; c++) {
-          if (!isAvailable(r, c)) {
-            ok = false;
-            break;
-          }
+          if (!isAvailable(r, c)) { ok = false; break; }
         }
         if (ok) {
           var groupCenter = (start + end) / 2;
@@ -241,17 +451,12 @@
     });
 
     if (!bestGroup) {
-      if (window.cineToast) {
-        window.cineToast('No ' + count + ' seats together. Try fewer seats or another show.', 'warn');
-      }
+      if (window.cineToast) window.cineToast('No ' + count + ' seats together. Try fewer seats or another show.', 'warn');
       return;
     }
     selected = bestGroup;
+    clearCouponSilently();
     updateUI(true);
-  }
-
-  function pickBestAvailable() {
-    pickTogether(1);
   }
 
   function pickBackRow() {
@@ -263,21 +468,20 @@
       for (var i = 0; i < cols.length; i++) {
         if (isAvailable(r, cols[i])) {
           selected = [buttonMatrix[r][cols[i]].dataset.seat];
+          clearCouponSilently();
           updateUI(true);
           return;
         }
       }
     }
-    if (window.cineToast) {
-      window.cineToast('No seats available for this show.', 'warn');
-    }
+    if (window.cineToast) window.cineToast('No seats available for this show.', 'warn');
   }
 
   document.querySelectorAll('.qp-btn').forEach(function (chip) {
     chip.addEventListener('click', function () {
       if (isClosed || isSubmitting) return;
       var mode = chip.dataset.qp;
-      if (mode === 'best') pickBestAvailable();
+      if (mode === 'best') pickTogether(1);
       else if (mode === 'back') pickBackRow();
       else {
         var n = parseInt(mode, 10);
@@ -294,19 +498,18 @@
     });
   }
 
-  // Submit / Continue action
-  function startSubmit() {
-    if (isClosed || isSubmitting || selected.length === 0) return;
-    if (isGuest) {
-      saveSelection();
-      window.location.href = loginUrl;
-      return;
-    }
-    if (!bookingForm) return;
+  // Payment modal & final submission
+  function finalizeBooking() {
+    if (isClosed || isSubmitting || selected.length === 0 || !bookingForm) return;
     isSubmitting = true;
-    if (seatsInput) seatsInput.value = selected.join(',');
+    updateUI(false);
 
-    [desktopBtn, mobileBtn].forEach(function (b) {
+    var chosenPay = document.querySelector('input[name="pay_mode"]:checked');
+    if (paymentMethodInput && chosenPay) {
+      paymentMethodInput.value = chosenPay.value;
+    }
+
+    [desktopBtn, mobileBtn, payConfirmBtn].forEach(function (b) {
       if (!b) return;
       b.disabled = true;
       b.innerHTML = '<span class="spinner" aria-hidden="true"></span> Booking...';
@@ -314,49 +517,48 @@
     bookingForm.submit();
   }
 
-  if (bookingForm) {
-    bookingForm.addEventListener('submit', function (ev) {
-      if (isSubmitting) {
-        ev.preventDefault();
-        return;
-      }
-      if (selected.length === 0 || isClosed) {
-        ev.preventDefault();
-        return;
-      }
-      isSubmitting = true;
-      if (seatsInput) seatsInput.value = selected.join(',');
-      [desktopBtn, mobileBtn].forEach(function (b) {
-        if (!b) return;
-        b.disabled = true;
-        b.innerHTML = '<span class="spinner" aria-hidden="true"></span> Booking...';
-      });
+  function startContinue() {
+    if (isClosed || isSubmitting || selected.length === 0) return;
+    if (isGuest) {
+      saveSelection();
+      window.location.href = loginUrl;
+      return;
+    }
+    if (payModal && typeof payModal.showModal === 'function') {
+      var totals = computeTotals();
+      if (paySeatsText) paySeatsText.textContent = selected.join(', ');
+      if (payTotalText) payTotalText.textContent = formatINR(totals.grandTotal);
+      payModal.showModal();
+    } else {
+      finalizeBooking();
+    }
+  }
+
+  if (desktopBtn) desktopBtn.addEventListener('click', startContinue);
+  if (mobileBtn) mobileBtn.addEventListener('click', startContinue);
+  if (redeemPointsChk) redeemPointsChk.addEventListener('change', function () { updateUI(false); });
+  if (payConfirmBtn) payConfirmBtn.addEventListener('click', finalizeBooking);
+  if (payCancelBtn && payModal) payCancelBtn.addEventListener('click', function () { payModal.close(); });
+  if (payCloseBtn && payModal) payCloseBtn.addEventListener('click', function () { payModal.close(); });
+
+  document.querySelectorAll('.pay-method-opt').forEach(function (lbl) {
+    lbl.addEventListener('click', function () {
+      document.querySelectorAll('.pay-method-opt').forEach(function (x) { x.classList.remove('is-active'); });
+      lbl.classList.add('is-active');
     });
-  } else if (desktopBtn) {
-    desktopBtn.addEventListener('click', startSubmit);
-  }
+  });
 
-  if (mobileBtn) {
-    mobileBtn.addEventListener('click', startSubmit);
-  }
-
-  // Restore selection (server redirect takes priority, else sessionStorage)
+  // Restore selection
   (function restoreInitial() {
     var initial = null;
     if (app.dataset.restoreSeats) {
-      try {
-        initial = JSON.parse(app.dataset.restoreSeats);
-      } catch (e) {
-        initial = null;
-      }
+      try { initial = JSON.parse(app.dataset.restoreSeats); } catch (e) { initial = null; }
     }
     if (!Array.isArray(initial)) {
       try {
         var raw = sessionStorage.getItem(storageKey);
         if (raw) initial = JSON.parse(raw);
-      } catch (e2) {
-        initial = [];
-      }
+      } catch (e2) { initial = []; }
     }
     if (Array.isArray(initial)) {
       selected = initial.filter(function (label) {
@@ -367,7 +569,7 @@
     updateUI(false);
   })();
 
-  // Live availability polling every 12 seconds (pauses when tab hidden)
+  // Live availability polling every 12 seconds
   function pollSeats() {
     if (document.hidden || !pollUrl || isSubmitting) return;
     fetch(pollUrl, { credentials: 'same-origin', cache: 'no-store' })
@@ -376,9 +578,7 @@
         return resp.json();
       })
       .then(function (data) {
-        if (pollBanner && !data.closed) {
-          pollBanner.classList.remove('is-visible');
-        }
+        if (pollBanner && !data.closed) pollBanner.classList.remove('is-visible');
         if (!data || !Array.isArray(data.taken)) return;
 
         var takenSet = {};
@@ -401,7 +601,6 @@
         if (bumped.length > 0 && window.cineToast) {
           window.cineToast(bumped.join(', ') + ' was taken, pick another', 'warn');
         }
-
         if (data.closed) {
           isClosed = true;
           if (pollBanner) {

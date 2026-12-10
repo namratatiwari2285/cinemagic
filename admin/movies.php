@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * Admin Movies management: filter, sort, paginate, export CSV, add/edit, activate/deactivate.
  */
@@ -19,6 +19,7 @@ $form = [
     'rating'       => 'UA',
     'description'  => '',
     'poster_url'   => '',
+    'trailer_url'  => '',
     'release_date' => '',
 ];
 
@@ -54,7 +55,41 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         $form['rating'] = trim((string)($_POST['rating'] ?? ''));
         $form['description'] = trim((string)($_POST['description'] ?? ''));
         $form['poster_url'] = trim((string)($_POST['poster_url'] ?? ''));
+        $form['trailer_url'] = trim((string)($_POST['trailer_url'] ?? ''));
         $form['release_date'] = trim((string)($_POST['release_date'] ?? ''));
+
+        // Optional direct poster image upload
+        if (!empty($_FILES['poster_file']) && ($_FILES['poster_file']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            $upErr = (int)$_FILES['poster_file']['error'];
+            if ($upErr !== UPLOAD_ERR_OK) {
+                $fieldErrors['poster_file'] = 'File upload failed. Please try again.';
+            } elseif ((int)$_FILES['poster_file']['size'] > 4 * 1024 * 1024) {
+                $fieldErrors['poster_file'] = 'Poster image must be 4 MB or smaller.';
+            } else {
+                $tmpPath = $_FILES['poster_file']['tmp_name'];
+                $imgInfo = @getimagesize($tmpPath);
+                $allowedMimes = [
+                    'image/jpeg' => 'jpg',
+                    'image/png'  => 'png',
+                    'image/webp' => 'webp',
+                ];
+                if (!$imgInfo || !isset($allowedMimes[$imgInfo['mime']])) {
+                    $fieldErrors['poster_file'] = 'Only JPG, PNG, or WebP images are allowed.';
+                } else {
+                    $ext = $allowedMimes[$imgInfo['mime']];
+                    $postersDir = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'assets' . DIRECTORY_SEPARATOR . 'img' . DIRECTORY_SEPARATOR . 'posters';
+                    if (!is_dir($postersDir)) {
+                        @mkdir($postersDir, 0755, true);
+                    }
+                    $newName = 'poster_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+                    if (move_uploaded_file($tmpPath, $postersDir . DIRECTORY_SEPARATOR . $newName)) {
+                        $form['poster_url'] = 'assets/img/posters/' . $newName;
+                    } else {
+                        $fieldErrors['poster_file'] = 'Could not save uploaded poster image.';
+                    }
+                }
+            }
+        }
 
         $tLen = mb_strlen($form['title'], 'UTF-8');
         if ($tLen < 1 || $tLen > 150) {
@@ -73,12 +108,15 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             $fieldErrors['rating'] = 'Rating must be at most 10 characters.';
         }
         if ($form['poster_url'] !== '') {
-            if (strlen($form['poster_url']) > 255 || !filter_var($form['poster_url'], FILTER_VALIDATE_URL)) {
-                $fieldErrors['poster_url'] = 'Poster URL must be a valid http:// or https:// URL.';
-            } else {
-                $scheme = strtolower((string)parse_url($form['poster_url'], PHP_URL_SCHEME));
-                if (!in_array($scheme, ['http', 'https'], true)) {
-                    $fieldErrors['poster_url'] = 'Poster URL must start with http:// or https://.';
+            $isLocalAsset = (bool)preg_match('#^assets/img/[a-zA-Z0-9._/-]+$#', $form['poster_url']) && !str_contains($form['poster_url'], '..');
+            if (!$isLocalAsset) {
+                if (strlen($form['poster_url']) > 255 || !filter_var($form['poster_url'], FILTER_VALIDATE_URL)) {
+                    $fieldErrors['poster_url'] = 'Poster URL must be a valid http:// or https:// URL.';
+                } else {
+                    $scheme = strtolower((string)parse_url($form['poster_url'], PHP_URL_SCHEME));
+                    if (!in_array($scheme, ['http', 'https'], true)) {
+                        $fieldErrors['poster_url'] = 'Poster URL must start with http:// or https://.';
+                    }
                 }
             }
         }
@@ -89,26 +127,27 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         if (empty($fieldErrors)) {
             $dur = (int)$form['duration_min'];
             $relDate = $form['release_date'] !== '' ? $form['release_date'] : null;
+            $trailerVal = $form['trailer_url'] !== '' ? $form['trailer_url'] : null;
             if ($editId > 0) {
                 $upd = $pdo->prepare('
                     UPDATE movies
-                    SET title = ?, genre = ?, language = ?, duration_min = ?, rating = ?, description = ?, poster_url = ?, release_date = ?
+                    SET title = ?, genre = ?, language = ?, duration_min = ?, rating = ?, description = ?, poster_url = ?, trailer_url = ?, release_date = ?
                     WHERE id = ?
                 ');
                 $upd->execute([
                     $form['title'], $form['genre'], $form['language'], $dur,
-                    $form['rating'], $form['description'], $form['poster_url'], $relDate, $editId
+                    $form['rating'], $form['description'], $form['poster_url'], $trailerVal, $relDate, $editId
                 ]);
                 audit('movie_update', 'Updated movie #' . $editId . ' (' . $form['title'] . ')');
                 flash('Movie updated.', 'ok');
             } else {
                 $ins = $pdo->prepare('
-                    INSERT INTO movies (title, genre, language, duration_min, rating, description, poster_url, release_date, is_active)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
+                    INSERT INTO movies (title, genre, language, duration_min, rating, description, poster_url, trailer_url, release_date, is_active)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
                 ');
                 $ins->execute([
                     $form['title'], $form['genre'], $form['language'], $dur,
-                    $form['rating'], $form['description'], $form['poster_url'], $relDate
+                    $form['rating'], $form['description'], $form['poster_url'], $trailerVal, $relDate
                 ]);
                 $newId = (int)$pdo->lastInsertId();
                 audit('movie_create', 'Created movie #' . $newId . ' (' . $form['title'] . ')');
@@ -206,7 +245,7 @@ $sortLink = static function (string $col) use ($result): string {
     return url('admin/movies.php?' . http_build_query($q));
 };
 
-$pageTitle = 'Movies - Admin - CinePass';
+$pageTitle = 'Movies - Admin - CineMagic';
 $isAdmin = true;
 $activeNav = 'movies';
 $extraScripts = ['assets/admin.js'];
@@ -363,7 +402,7 @@ $fallbackPoster = url('assets/img/poster-fallback.svg');
 
   <aside class="card">
     <h2><?= $form['id'] > 0 ? 'Edit Movie #' . (int)$form['id'] : 'Add New Movie' ?></h2>
-    <form method="post" action="<?= e(url('admin/movies.php')) ?>" class="form-grid" novalidate>
+    <form method="post" action="<?= e(url('admin/movies.php')) ?>" enctype="multipart/form-data" class="form-grid" novalidate>
       <?= csrf_field() ?>
       <input type="hidden" name="action" value="save">
       <input type="hidden" name="id" value="<?= (int)$form['id'] ?>">
@@ -404,10 +443,21 @@ $fallbackPoster = url('assets/img/poster-fallback.svg');
         <div class="field-error"><?= e($fieldErrors['release_date'] ?? '') ?></div>
       </div>
 
+      <div class="field <?= !empty($fieldErrors['poster_file']) ? 'has-error' : '' ?>">
+        <label for="m-poster-file">Upload Poster Image (JPG / PNG / WebP, max 4MB)</label>
+        <input type="file" id="m-poster-file" name="poster_file" accept="image/jpeg,image/png,image/webp">
+        <div class="field-error"><?= e($fieldErrors['poster_file'] ?? '') ?></div>
+      </div>
+
       <div class="field <?= !empty($fieldErrors['poster_url']) ? 'has-error' : '' ?>">
-        <label for="m-poster">Poster URL (http/https or blank)</label>
-        <input type="url" id="m-poster" name="poster_url" value="<?= e($form['poster_url']) ?>" maxlength="255" placeholder="https://...">
+        <label for="m-poster">Or Poster URL / Local Path</label>
+        <input type="text" id="m-poster" name="poster_url" value="<?= e($form['poster_url']) ?>" maxlength="255" placeholder="https://... or assets/img/posters/...">
         <div class="field-error"><?= e($fieldErrors['poster_url'] ?? '') ?></div>
+      </div>
+
+      <div class="field">
+        <label for="m-trailer">YouTube Trailer URL (optional)</label>
+        <input type="url" id="m-trailer" name="trailer_url" value="<?= e($form['trailer_url'] ?? '') ?>" maxlength="255" placeholder="https://www.youtube.com/watch?v=...">
       </div>
 
       <div class="field">

@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * Admin Audit Log viewer: read-only paginated, filterable log of admin & auth actions.
  */
@@ -63,7 +63,7 @@ $sortLink = static function (string $col) use ($result): string {
     return url('admin/audit.php?' . http_build_query($q));
 };
 
-$pageTitle = 'Audit Log - Admin - CinePass';
+$pageTitle = 'Audit Log - Admin - CineMagic';
 $isAdmin = true;
 $activeNav = 'audit';
 $extraScripts = ['assets/admin.js'];

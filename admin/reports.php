@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * Admin Reports:
  *   Part A: 8 ready-made report cards with date range, "Include cancelled" toggle, CSV & Print.
@@ -105,7 +105,7 @@ $presetExportUrl = $activePreset !== '' ? url('admin/export.php?' . http_build_q
     'days'              => $inactiveDays,
 ])) : '';
 
-$pageTitle = 'Reports & Report Builder - Admin - CinePass';
+$pageTitle = 'Reports & Report Builder - Admin - CineMagic';
 $isAdmin = true;
 $activeNav = 'reports';
 $extraScripts = ['assets/admin.js'];

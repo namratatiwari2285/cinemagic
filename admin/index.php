@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * Admin Dashboard: KPI cards, 7-day revenue bar chart, occupancy bars,
  * top 5 movies (30 days), nearly sold-out shows, and latest 10 bookings.
@@ -119,7 +119,7 @@ $latestBookings = $pdo->query("
     LIMIT 10
 ")->fetchAll();
 
-$pageTitle = 'Admin Dashboard - CinePass';
+$pageTitle = 'Admin Dashboard - CineMagic';
 $isAdmin = true;
 $activeNav = 'dashboard';
 $extraScripts = ['assets/admin.js'];
