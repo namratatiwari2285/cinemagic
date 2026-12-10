@@ -482,13 +482,59 @@ require __DIR__ . '/../includes/header.php';
       </div>
 
       <div class="actions-row">
+        <?php if (!$editLocked): ?>
+          <button type="button" class="btn btn-ghost btn-sm" id="ai-suggest-slot-btn">&#10024; AI Suggest Best Slot</button>
+        <?php endif; ?>
         <button type="submit" class="btn btn-primary"><?= $form['id'] > 0 ? 'Save Changes' : 'Schedule Show' ?></button>
         <?php if ($form['id'] > 0): ?>
           <a class="btn btn-ghost" href="<?= e(url('admin/shows.php')) ?>">Cancel Edit</a>
         <?php endif; ?>
       </div>
+      <div id="ai-slot-reason" class="muted" style="font-size: 0.8rem; margin-top: 0.45rem;"></div>
     </form>
   </aside>
 </div>
+
+<script>
+(function () {
+  var btn = document.getElementById('ai-suggest-slot-btn');
+  if (!btn) return;
+  var movieSel = document.getElementById('sh-movie');
+  var screenSel = document.getElementById('sh-screen');
+  var timeInp = document.getElementById('sh-time');
+  var priceInp = document.getElementById('sh-price');
+  var reasonEl = document.getElementById('ai-slot-reason');
+  var suggestUrl = <?= json_encode(url('api/suggest-slot.php')) ?>;
+
+  btn.addEventListener('click', function () {
+    if (movieSel && !movieSel.value && movieSel.options.length > 1) movieSel.selectedIndex = 1;
+    if (screenSel && !screenSel.value && screenSel.options.length > 1) screenSel.selectedIndex = 1;
+    var mid = movieSel ? movieSel.value : '1';
+    var sid = screenSel ? screenSel.value : '1';
+    btn.disabled = true;
+    if (reasonEl) reasonEl.textContent = '✨ Scanning schedule for conflict-free prime slot...';
+
+    fetch(suggestUrl + '?movie_id=' + encodeURIComponent(mid) + '&screen_id=' + encodeURIComponent(sid), { credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (data && data.ok) {
+          if (timeInp && data.datetime) timeInp.value = data.datetime;
+          if (priceInp && data.price) priceInp.value = data.price;
+          if (reasonEl) {
+            reasonEl.style.color = 'var(--ok)';
+            reasonEl.textContent = data.reason;
+          }
+          if (window.cineToast) window.cineToast('AI filled conflict-free slot!', 'ok');
+        } else {
+          if (reasonEl) reasonEl.textContent = (data && data.message) ? data.message : 'Could not suggest slot.';
+        }
+      })
+      .catch(function () {
+        if (reasonEl) reasonEl.textContent = 'Error contacting AI scheduler.';
+      })
+      .finally(function () { btn.disabled = false; });
+  });
+})();
+</script>
 
 <?php require __DIR__ . '/../includes/footer.php'; ?>

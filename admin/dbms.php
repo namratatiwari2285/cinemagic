@@ -246,7 +246,26 @@ $quickTables = ['movies', 'shows', 'bookings', 'booking_seats', 'users', 'screen
     <?php endforeach; ?>
   </div>
 
-  <form method="post" action="<?= e(url('admin/dbms.php#sql-console')) ?>" class="form-grid">
+  <!-- Natural Language to SQL Bar -->
+  <div class="nl2sql-box" style="margin-bottom: 1rem; padding: 0.9rem 1rem; border-radius: 12px; background: rgba(255, 89, 56, 0.08); border: 1px solid rgba(255, 135, 61, 0.35);">
+    <div style="font-size: 0.82rem; font-weight: 700; color: var(--yellow); margin-bottom: 0.5rem;">
+      &#10024; AI English-to-SQL Translator (Ask in plain English &rarr; Auto-generates &amp; runs MySQL)
+    </div>
+    <div class="actions-row" style="margin-bottom: 0.55rem;">
+      <input type="text" id="nl2sql-input" placeholder="e.g. Show top 3 movies by revenue, or List all Platinum customers..." maxlength="220" style="flex:1 1 240px; min-height:42px; padding:0.45rem 0.85rem; border-radius:999px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:0.88rem;">
+      <button type="button" class="btn btn-primary btn-sm" id="nl2sql-btn">&#10024; Generate &amp; Run SQL</button>
+    </div>
+    <div class="chip-row">
+      <span class="muted" style="font-size: 0.74rem;">Try:</span>
+      <button type="button" class="chip nl2sql-ex" data-nl="Show top 3 movies by revenue" style="min-height:28px; font-size:0.74rem; padding:0.15rem 0.6rem;">Top 3 movies by revenue</button>
+      <button type="button" class="chip nl2sql-ex" data-nl="List all Platinum customers" style="min-height:28px; font-size:0.74rem; padding:0.15rem 0.6rem;">Platinum customers</button>
+      <button type="button" class="chip nl2sql-ex" data-nl="Show cancelled bookings" style="min-height:28px; font-size:0.74rem; padding:0.15rem 0.6rem;">Cancelled bookings</button>
+      <button type="button" class="chip nl2sql-ex" data-nl="Show snacks ordered most" style="min-height:28px; font-size:0.74rem; padding:0.15rem 0.6rem;">Most ordered snacks</button>
+    </div>
+    <div id="nl2sql-status" class="muted mono" style="font-size:0.75rem; margin-top:0.4rem;"></div>
+  </div>
+
+  <form method="post" action="<?= e(url('admin/dbms.php#sql-console')) ?>" id="sql-console-form" class="form-grid">
     <?= csrf_field() ?>
     <input type="hidden" name="demo" value="sql_console">
     <div class="field">
@@ -624,5 +643,58 @@ $quickTables = ['movies', 'shows', 'bookings', 'booking_seats', 'users', 'screen
     </table>
   </div>
 </section>
+
+<script>
+(function () {
+  var nlInput = document.getElementById('nl2sql-input');
+  var nlBtn = document.getElementById('nl2sql-btn');
+  var nlStatus = document.getElementById('nl2sql-status');
+  var sqlBox = document.getElementById('sql-query-box');
+  var sqlForm = document.getElementById('sql-console-form');
+  var nlUrl = <?= json_encode(url('api/nl2sql.php')) ?>;
+  var csrf = document.body.dataset.csrf || '';
+
+  function runNL(text) {
+    if (!text || !nlUrl) return;
+    if (nlBtn) nlBtn.disabled = true;
+    if (nlStatus) nlStatus.textContent = '✨ Translating English to MySQL...';
+    var fd = new FormData();
+    fd.append('csrf_token', csrf);
+    fd.append('prompt', text);
+
+    fetch(nlUrl, { method: 'POST', body: fd, credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (data && data.ok && data.sql) {
+          if (sqlBox) sqlBox.value = data.sql;
+          if (nlStatus) nlStatus.textContent = '✓ Generated via ' + (data.engine || 'AI') + ' — executing...';
+          if (sqlForm) sqlForm.submit();
+        } else {
+          if (nlStatus) nlStatus.textContent = (data && data.message) ? data.message : 'Could not translate query.';
+        }
+      })
+      .catch(function () {
+        if (nlStatus) nlStatus.textContent = 'Network error translating query.';
+      })
+      .finally(function () {
+        if (nlBtn) nlBtn.disabled = false;
+      });
+  }
+
+  if (nlBtn && nlInput) {
+    nlBtn.addEventListener('click', function () { runNL(nlInput.value.trim()); });
+    nlInput.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter') { ev.preventDefault(); runNL(nlInput.value.trim()); }
+    });
+  }
+  document.querySelectorAll('.nl2sql-ex').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var q = btn.getAttribute('data-nl') || '';
+      if (nlInput) nlInput.value = q;
+      runNL(q);
+    });
+  });
+})();
+</script>
 
 <?php require __DIR__ . '/../includes/footer.php'; ?>

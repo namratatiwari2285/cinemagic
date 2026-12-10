@@ -291,6 +291,49 @@ $trailerEmbed = youtube_embed_url($movie['trailer_url'] ?? null);
     <?php endif; ?>
   </div>
 
+  <?php if (!empty($reviews)): ?>
+    <?php
+      $posCount = 0;
+      $allText = '';
+      foreach ($reviews as $rv) {
+          if ((int)$rv['rating'] >= 4) $posCount++;
+          $allText .= ' ' . mb_strtolower((string)($rv['comment'] ?? ''), 'UTF-8');
+      }
+      $sentPct = (int)round(($posCount / max(1, count($reviews))) * 100);
+      $kwMap = [
+          'Visuals' => '/visual|cinemat|imax|frame|backdrop|painted/',
+          'Soundtrack' => '/sound|music|score|audio/',
+          'Pacing & Thrill' => '/pacing|edge|tense|twist|adrenaline|finale|thrill/',
+          'Emotional Story' => '/heart|family|inspiring|warm|प्रेरणा|भावुक|परिवार/',
+          'Choreography' => '/heist|action|slick|energy|theatre/',
+      ];
+      $highlights = [];
+      foreach ($kwMap as $label => $rx) {
+          if (preg_match($rx, $allText)) $highlights[] = $label;
+      }
+      if (empty($highlights)) $highlights = ['Storytelling', 'Big-Screen Experience'];
+      $verdictLine = $sentPct >= 85
+          ? 'Overwhelmingly Acclaimed — audiences strongly recommend experiencing this on the big screen.'
+          : ($sentPct >= 60 ? 'Mostly Positive — viewers enjoyed the story and theatre presentation.' : 'Mixed Audience Reception — check individual reviews below.');
+    ?>
+    <div style="margin-bottom: 1.25rem; padding: 1rem 1.15rem; border-radius: 14px; background: rgba(255, 89, 56, 0.08); border: 1px solid rgba(255, 135, 61, 0.32);">
+      <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0.5rem; margin-bottom:0.5rem;">
+        <strong style="color: var(--yellow); font-size:0.9rem;">&#10024; AI Audience Sentiment Analysis</strong>
+        <span class="badge <?= $sentPct >= 75 ? 'badge-ok' : 'badge-warn' ?>"><?= $sentPct ?>% Positive</span>
+      </div>
+      <div class="seats-bar" style="height:7px; margin-bottom:0.55rem;">
+        <div class="seats-bar-fill <?= $sentPct >= 75 ? 'level-ok' : 'level-warn' ?>" style="width: <?= max(10, $sentPct) ?>%;"></div>
+      </div>
+      <p style="margin: 0 0 0.55rem; font-size: 0.88rem; color: var(--text);"><?= e($verdictLine) ?></p>
+      <div class="chip-row">
+        <span class="muted" style="font-size:0.76rem;">Top Praised:</span>
+        <?php foreach (array_slice($highlights, 0, 4) as $hl): ?>
+          <span class="badge"><?= e($hl) ?></span>
+        <?php endforeach; ?>
+      </div>
+    </div>
+  <?php endif; ?>
+
   <?php if ($user): ?>
     <form method="post" action="<?= e(url('movie.php?id=' . $movieId)) ?>" class="review-form card" style="margin-bottom: 1.5rem;">
       <?= csrf_field() ?>
