@@ -15,7 +15,12 @@ $errors = [];
 $email = '';
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
-    csrf_check();
+    $subTok = $_POST['csrf_token'] ?? '';
+    $expTok = $_SESSION['csrf_token'] ?? '';
+    if (!is_string($subTok) || !is_string($expTok) || $subTok === '' || !hash_equals($expTok, $subTok)) {
+        flash('Sign-in form refreshed for security. Please sign in again.', 'info');
+        redirect(url('login.php' . ($next !== 'index.php' ? '?next=' . rawurlencode($next) : '')), 303);
+    }
 
     $email = strtolower(trim((string)($_POST['email'] ?? '')));
     $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
