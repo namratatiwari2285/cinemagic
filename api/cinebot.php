@@ -165,12 +165,19 @@ if ($localReply === '') {
     }
 }
 
-// 3. Optional live Gemini API enhancement (only if key is configured and curl is available; strict 4s timeout)
+// 3. Optional live Gemini API with automatic multi-key rotation (strict 3s timeout per key)
 $finalReply = $localReply;
 $engine = 'CineMagic SQL AI';
-$apiKey = defined('CINEMAGIC_AI_KEY') ? CINEMAGIC_AI_KEY : (getenv('CINEMAGIC_AI_KEY') ?: '');
+$apiKeys = [];
+if (defined('CINEMAGIC_AI_KEYS') && is_array(CINEMAGIC_AI_KEYS)) {
+    $apiKeys = CINEMAGIC_AI_KEYS;
+} elseif (defined('CINEMAGIC_AI_KEY') && CINEMAGIC_AI_KEY !== '') {
+    $apiKeys = [CINEMAGIC_AI_KEY];
+} elseif (getenv('CINEMAGIC_AI_KEY')) {
+    $apiKeys = [getenv('CINEMAGIC_AI_KEY')];
+}
 
-if ($apiKey !== '' && function_exists('curl_init')) {
+if (!empty($apiKeys) && function_exists('curl_init')) {
     $movieSummary = [];
     foreach (array_slice($movies, 0, 8) as $m) {
         $movieSummary[] = "{$m['title']} ({$m['language']}, {$m['genre']}, rating " . ($m['avg_rating'] ?: 'new') . ", from " . ($m['min_price'] ? 'Rs.' . $m['min_price'] : 'upcoming') . ")";
@@ -185,25 +192,31 @@ if ($apiKey !== '' && function_exists('curl_init')) {
         'generationConfig' => ['maxOutputTokens' => 140, 'temperature' => 0.5],
     ]);
 
-    $ch = curl_init('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' . rawurlencode($apiKey));
-    curl_setopt_array($ch, [
-        CURLOPT_POST           => true,
-        CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],
-        CURLOPT_POSTFIELDS     => $payload,
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_CONNECTTIMEOUT => 2,
-        CURLOPT_TIMEOUT        => 4,
-    ]);
-    $rawResp = @curl_exec($ch);
-    $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
+    foreach ($apiKeys as $tryKey) {
+        $tryKey = trim((string)$tryKey);
+        if ($tryKey === '') continue;
 
-    if ($httpCode === 200 && is_string($rawResp)) {
-        $decoded = json_decode($rawResp, true);
-        $aiText = trim((string)($decoded['candidates'][0]['content']['parts'][0]['text'] ?? ''));
-        if ($aiText !== '') {
-            $finalReply = $aiText;
-            $engine = 'Gemini AI + Live MariaDB';
+        $ch = curl_init('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' . rawurlencode($tryKey));
+        curl_setopt_array($ch, [
+            CURLOPT_POST           => true,
+            CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],
+            CURLOPT_POSTFIELDS     => $payload,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT => 2,
+            CURLOPT_TIMEOUT        => 3,
+        ]);
+        $rawResp = @curl_exec($ch);
+        $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if ($httpCode === 200 && is_string($rawResp)) {
+            $decoded = json_decode($rawResp, true);
+            $aiText = trim((string)($decoded['candidates'][0]['content']['parts'][0]['text'] ?? ''));
+            if ($aiText !== '') {
+                $finalReply = $aiText;
+                $engine = 'Gemini AI + Live MariaDB';
+                break;
+            }
         }
     }
 }

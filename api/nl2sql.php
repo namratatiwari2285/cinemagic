@@ -81,12 +81,19 @@ if (preg_match('/(platinum|gold|silver|bronze|loyalty|points|tier)/i', $lower)) 
     $localSql = "SELECT title, genre, language, total_shows, tickets_sold, boxoffice_revenue, avg_rating\nFROM v_movie_boxoffice\nORDER BY boxoffice_revenue DESC\nLIMIT {$limit};";
 }
 
-// 2. Optional Gemini AI NL-to-SQL enhancement (strict read-only validation on output!)
+// 2. Optional Gemini AI NL-to-SQL with automatic multi-key rotation (strict read-only validation on output!)
 $finalSql = $localSql;
 $engine = 'CineMagic NL-to-SQL';
-$apiKey = defined('CINEMAGIC_AI_KEY') ? CINEMAGIC_AI_KEY : (getenv('CINEMAGIC_AI_KEY') ?: '');
+$apiKeys = [];
+if (defined('CINEMAGIC_AI_KEYS') && is_array(CINEMAGIC_AI_KEYS)) {
+    $apiKeys = CINEMAGIC_AI_KEYS;
+} elseif (defined('CINEMAGIC_AI_KEY') && CINEMAGIC_AI_KEY !== '') {
+    $apiKeys = [CINEMAGIC_AI_KEY];
+} elseif (getenv('CINEMAGIC_AI_KEY')) {
+    $apiKeys = [getenv('CINEMAGIC_AI_KEY')];
+}
 
-if ($apiKey !== '' && function_exists('curl_init')) {
+if (!empty($apiKeys) && function_exists('curl_init')) {
     $schema = "Tables: users(id,name,email,role,loyalty_points,is_blocked,created_at), movies(id,title,genre,language,duration_min,rating,release_date,is_active), screens(id,name,total_rows,seats_per_row), shows(id,movie_id,screen_id,show_time,price,is_active), bookings(id,booking_code,user_id,show_id,snacks_total,discount_amount,points_redeemed,promo_code,payment_method,total_amount,status,checked_in_at,created_at), booking_seats(id,booking_id,show_id,seat_label,price,active), snacks(id,name,category,price), booking_snacks(id,booking_id,snack_id,qty,unit_price), coupons(id,code,discount_type,discount_value,min_amount,max_discount,expires_at,is_active), reviews(id,movie_id,user_id,rating,comment), watchlist(id,user_id,movie_id), audit_log(id,user_id,action,details,created_at). Views: v_movie_boxoffice(movie_id,title,genre,language,total_shows,tickets_sold,boxoffice_revenue,avg_rating), v_show_availability(show_id,movie_title,screen_name,show_time,base_price,capacity,booked_seats,seats_left,occupancy_pct), v_customer_loyalty(user_id,name,email,role,loyalty_points,confirmed_bookings,lifetime_spend,loyalty_tier).";
     $sys = "Convert the user's English question into ONE valid, read-only MariaDB SELECT query for this schema: {$schema}. Output ONLY the raw SQL query with no markdown fences and no explanation.";
 
@@ -95,34 +102,40 @@ if ($apiKey !== '' && function_exists('curl_init')) {
         'generationConfig' => ['maxOutputTokens' => 180, 'temperature' => 0.1],
     ]);
 
-    $ch = curl_init('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' . rawurlencode($apiKey));
-    curl_setopt_array($ch, [
-        CURLOPT_POST           => true,
-        CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],
-        CURLOPT_POSTFIELDS     => $payload,
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_CONNECTTIMEOUT => 2,
-        CURLOPT_TIMEOUT        => 4,
-    ]);
-    $raw = @curl_exec($ch);
-    $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
+    foreach ($apiKeys as $tryKey) {
+        $tryKey = trim((string)$tryKey);
+        if ($tryKey === '') continue;
 
-    if ($code === 200 && is_string($raw)) {
-        $dec = json_decode($raw, true);
-        $cand = trim((string)($dec['candidates'][0]['content']['parts'][0]['text'] ?? ''));
-        $cand = preg_replace('/^```(?:sql)?\s*/i', '', $cand);
-        $cand = preg_replace('/\s*```$/', '', $cand);
-        $cand = trim($cand);
-        $cleanCheck = rtrim($cand, "; \t\n\r");
-        if (
-            $cleanCheck !== '' &&
-            !str_contains($cleanCheck, ';') &&
-            preg_match('/^(SELECT|WITH|SHOW)\b/i', $cleanCheck) &&
-            !preg_match('/\b(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|REPLACE|GRANT|REVOKE)\b/i', $cleanCheck)
-        ) {
-            $finalSql = $cleanCheck . ';';
-            $engine = 'Gemini AI NL-to-SQL';
+        $ch = curl_init('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' . rawurlencode($tryKey));
+        curl_setopt_array($ch, [
+            CURLOPT_POST           => true,
+            CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],
+            CURLOPT_POSTFIELDS     => $payload,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT => 2,
+            CURLOPT_TIMEOUT        => 3,
+        ]);
+        $raw = @curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if ($code === 200 && is_string($raw)) {
+            $dec = json_decode($raw, true);
+            $cand = trim((string)($dec['candidates'][0]['content']['parts'][0]['text'] ?? ''));
+            $cand = preg_replace('/^```(?:sql)?\s*/i', '', $cand);
+            $cand = preg_replace('/\s*```$/', '', $cand);
+            $cand = trim($cand);
+            $cleanCheck = rtrim($cand, "; \t\n\r");
+            if (
+                $cleanCheck !== '' &&
+                !str_contains($cleanCheck, ';') &&
+                preg_match('/^(SELECT|WITH|SHOW)\b/i', $cleanCheck) &&
+                !preg_match('/\b(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|REPLACE|GRANT|REVOKE)\b/i', $cleanCheck)
+            ) {
+                $finalSql = $cleanCheck . ';';
+                $engine = 'Gemini AI NL-to-SQL';
+                break;
+            }
         }
     }
 }
