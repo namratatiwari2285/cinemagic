@@ -19,7 +19,7 @@ define('BOOKING_CUTOFF_MINUTES', 15);
 define('SHOW_GAP_MINUTES', 15);
 define('LOGIN_MAX_FAILS', 5);
 define('LOCK_MINUTES', 10);
-define('SESSION_IDLE_MINUTES', 60);
+define('SESSION_LIFETIME_SECONDS', 60 * 60 * 24 * 30); // 30 days (stay logged in until manual logout)
 
 // ---------------------------------------------------------------------------
 // 2. ERROR HANDLING, TIMEZONE & SECURITY HEADERS
@@ -37,16 +37,26 @@ if (!headers_sent()) {
 }
 
 // ---------------------------------------------------------------------------
-// 3. SESSION INITIALIZATION
+// 3. SESSION INITIALIZATION (Persistent 30-day session until explicit logout)
 // ---------------------------------------------------------------------------
 if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE) {
+    $sessDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'cinemagic_sessions';
+    if (!is_dir($sessDir)) {
+        @mkdir($sessDir, 0700, true);
+    }
+    if (is_dir($sessDir) && is_writable($sessDir)) {
+        session_save_path($sessDir);
+    }
+
     ini_set('session.use_strict_mode', '1');
     ini_set('session.cookie_httponly', '1');
     ini_set('session.cookie_samesite', 'Lax');
+    ini_set('session.gc_maxlifetime', (string)SESSION_LIFETIME_SECONDS);
+    ini_set('session.cookie_lifetime', (string)SESSION_LIFETIME_SECONDS);
 
     $isHttps = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
     session_set_cookie_params([
-        'lifetime' => 0,
+        'lifetime' => SESSION_LIFETIME_SECONDS,
         'path'     => '/',
         'httponly' => true,
         'samesite' => 'Lax',

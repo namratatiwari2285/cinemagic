@@ -22,15 +22,8 @@ function current_user(): ?array
         return null;
     }
 
-    // Idle timeout enforcement
-    $now = time();
-    $lastActivity = (int)($_SESSION['last_activity'] ?? $now);
-    if (($now - $lastActivity) > (SESSION_IDLE_MINUTES * 60)) {
-        destroy_user_session();
-        $_SESSION['idle_expired'] = true;
-        return null;
-    }
-    $_SESSION['last_activity'] = $now;
+    // Keep user logged in persistently until explicit logout
+    $_SESSION['last_activity'] = time();
 
     $stmt = db()->prepare(
         'SELECT id, name, email, role, is_blocked, created_at FROM users WHERE id = ? LIMIT 1'
@@ -84,7 +77,7 @@ function require_login(): array
 
     if (!empty($_SESSION['idle_expired'])) {
         unset($_SESSION['idle_expired']);
-        flash('Your session timed out after ' . SESSION_IDLE_MINUTES . ' minutes of inactivity. Please sign in again.', 'warn');
+        flash('Please sign in again to continue.', 'warn');
     } else {
         flash('Please sign in to continue.', 'info');
     }
