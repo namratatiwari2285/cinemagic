@@ -300,19 +300,19 @@ require __DIR__ . '/../includes/header.php';
     .race-grid { grid-template-columns: 1fr 1fr; }
   }
   .race-card {
-    background: rgba(8, 9, 13, 0.72);
-    border: 1px solid var(--border);
+    background: var(--lavender);
+    border: 1px solid #DDD6FE;
     border-radius: var(--radius);
     padding: 1.15rem;
     transition: border-color 0.25s ease, box-shadow 0.25s ease;
   }
   .race-card.is-winner {
     border-color: var(--ok);
-    box-shadow: 0 0 24px rgba(52, 211, 153, 0.22);
+    box-shadow: 0 6px 20px rgba(5, 150, 105, 0.16);
   }
   .race-card.is-blocked {
     border-color: var(--red);
-    box-shadow: 0 0 24px rgba(255, 48, 56, 0.22);
+    box-shadow: 0 6px 20px rgba(225, 29, 72, 0.16);
   }
   .race-card-head {
     display: flex;
@@ -328,9 +328,9 @@ require __DIR__ . '/../includes/header.php';
   .race-log {
     font-size: 0.78rem;
     line-height: 1.55;
-    color: var(--muted);
-    background: rgba(21, 24, 33, 0.9);
-    border: 1px solid var(--border-subtle);
+    color: var(--navy);
+    background: #FFFFFF;
+    border: 1px solid var(--border);
     border-radius: 8px;
     padding: 0.7rem 0.85rem;
     white-space: pre-wrap;

@@ -360,17 +360,16 @@ function cinemagic_icon_svg(int $size = 32): string
     $g = 'cmg' . $uid;
     return '<svg class="brand-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="' . $size . '" height="' . $size . '" aria-hidden="true">'
          . '<defs><linearGradient id="' . $g . '" x1="0" y1="0" x2="1" y2="1">'
-         . '<stop offset="0%" stop-color="#FF3038"/><stop offset="30%" stop-color="#FF5938"/>'
-         . '<stop offset="58%" stop-color="#FF873D"/><stop offset="82%" stop-color="#FFB342"/>'
-         . '<stop offset="100%" stop-color="#FFE16A"/></linearGradient></defs>'
-         . '<rect width="64" height="64" rx="16" fill="#0D1018"/>'
-         . '<rect x="2.5" y="2.5" width="59" height="59" rx="13.5" fill="none" stroke="url(#' . $g . ')" stroke-width="2.4" stroke-opacity="0.75"/>'
+         . '<stop offset="0%" stop-color="#2563EB"/><stop offset="52%" stop-color="#7C3AED"/>'
+         . '<stop offset="100%" stop-color="#06B6D4"/></linearGradient></defs>'
+         . '<rect width="64" height="64" rx="16" fill="#0F172A"/>'
+         . '<rect x="2.5" y="2.5" width="59" height="59" rx="13.5" fill="none" stroke="url(#' . $g . ')" stroke-width="2.4" stroke-opacity="0.85"/>'
          . '<circle cx="32" cy="34" r="19" fill="none" stroke="url(#' . $g . ')" stroke-width="2.6" stroke-dasharray="10 4.5" stroke-linecap="round"/>'
-         . '<circle cx="32" cy="19" r="2.2" fill="#FFE16A"/><circle cx="18" cy="34" r="2.2" fill="#FF5938"/>'
-         . '<circle cx="46" cy="34" r="2.2" fill="#FFB342"/><circle cx="32" cy="49" r="2.2" fill="#FF873D"/>'
+         . '<circle cx="32" cy="19" r="2.2" fill="#22D3EE"/><circle cx="18" cy="34" r="2.2" fill="#3B82F6"/>'
+         . '<circle cx="46" cy="34" r="2.2" fill="#8B5CF6"/><circle cx="32" cy="49" r="2.2" fill="#06B6D4"/>'
          . '<path d="M32 22 L34.8 30.8 L43.5 34 L34.8 37.2 L32 46 L29.2 37.2 L20.5 34 L29.2 30.8 Z" fill="url(#' . $g . ')"/>'
-         . '<polygon points="30.5,30.5 36.2,34 30.5,37.5" fill="#08090D"/>'
-         . '<path d="M51 9 L52.3 12.7 L56 14 L52.3 15.3 L51 19 L49.7 15.3 L46 14 L49.7 12.7 Z" fill="#FFE16A"/>'
+         . '<polygon points="30.5,30.5 36.2,34 30.5,37.5" fill="#FFFFFF"/>'
+         . '<path d="M51 9 L52.3 12.7 L56 14 L52.3 15.3 L51 19 L49.7 15.3 L46 14 L49.7 12.7 Z" fill="#22D3EE"/>'
          . '</svg>';
 }
 

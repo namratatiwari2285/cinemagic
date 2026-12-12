@@ -139,28 +139,58 @@ require __DIR__ . '/../includes/header.php';
 
 <section class="kpi-grid" aria-label="Key metrics">
   <div class="kpi-card">
-    <div class="kpi-label">Today's Revenue</div>
+    <div class="kpi-card-top">
+      <div class="kpi-label">Today's Revenue</div>
+      <span class="kpi-ico kpi-ico-blue" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+      </span>
+    </div>
     <div class="kpi-value"><?= e(money($kpiToday['revenue_today'] ?? 0)) ?></div>
+    <div class="kpi-sub">Confirmed box-office today</div>
   </div>
   <div class="kpi-card">
-    <div class="kpi-label">Tickets Sold Today</div>
+    <div class="kpi-card-top">
+      <div class="kpi-label">Tickets Sold Today</div>
+      <span class="kpi-ico kpi-ico-purple" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/></svg>
+      </span>
+    </div>
     <div class="kpi-value"><?= $ticketsToday ?></div>
+    <div class="kpi-sub">Seats reserved today</div>
   </div>
   <div class="kpi-card">
-    <div class="kpi-label">Bookings Today</div>
+    <div class="kpi-card-top">
+      <div class="kpi-label">Bookings Today</div>
+      <span class="kpi-ico kpi-ico-cyan" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/></svg>
+      </span>
+    </div>
     <div class="kpi-value"><?= (int)($kpiToday['bookings_today'] ?? 0) ?></div>
+    <div class="kpi-sub">Completed orders</div>
   </div>
   <div class="kpi-card">
-    <div class="kpi-label">Shows Next 24h</div>
+    <div class="kpi-card-top">
+      <div class="kpi-label">Shows Next 24h</div>
+      <span class="kpi-ico kpi-ico-blue" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+      </span>
+    </div>
     <div class="kpi-value"><?= $upcoming24h ?></div>
+    <div class="kpi-sub">Scheduled screenings</div>
   </div>
   <div class="kpi-card">
-    <div class="kpi-label">Active Users</div>
+    <div class="kpi-card-top">
+      <div class="kpi-label">Active Users</div>
+      <span class="kpi-ico kpi-ico-purple" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+      </span>
+    </div>
     <div class="kpi-value"><?= $activeUsers ?></div>
+    <div class="kpi-sub">Verified accounts</div>
   </div>
 </section>
 
-<!-- AI Demand & Dynamic Pricing Advisor -->
+<!-- AI Demand & Dynamic Pricing Advisor (Responsive Card Grid) -->
 <?php
   $sum7d = 0.0;
   foreach ($chartDays as $cd) { $sum7d += (float)$cd['rev']; }
@@ -169,36 +199,97 @@ require __DIR__ . '/../includes/header.php';
   $growthFactor = $avgDaily > 0 ? max(0.85, min(1.35, $last3Avg / $avgDaily)) : 1.05;
   $forecast7d = round(max($sum7d, $avgDaily * 7 * $growthFactor), 2);
   $aiSuggestions = [];
-  foreach (array_slice($occShows, 0, 5) as $os) {
+  foreach (array_slice($occShows, 0, 6) as $os) {
       $cap = max(1, (int)$os['capacity']);
       $pct = round(((int)$os['sold'] / $cap) * 100, 1);
       if ($pct >= 85) {
-          $aiSuggestions[] = ['badge' => 'badge-danger', 'tag' => 'Surge +15% / Add Show', 'text' => $os['movie_title'] . ' (' . $os['screen_name'] . ') is ' . $pct . '% full — high demand!'];
+          $aiSuggestions[] = [
+              'movie'  => $os['movie_title'],
+              'screen' => $os['screen_name'],
+              'time'   => format_show_datetime($os['show_time']),
+              'pct'    => $pct,
+              'badge'  => 'badge-danger',
+              'tag'    => 'Surge +15% / Add Show',
+              'promo'  => null,
+              'text'   => 'High demand — consider surge pricing or scheduling an additional screening.',
+          ];
       } elseif ($pct >= 40) {
-          $aiSuggestions[] = ['badge' => 'badge-ok', 'tag' => 'Optimal Pricing', 'text' => $os['movie_title'] . ' (' . $os['screen_name'] . ') at ' . $pct . '% occupancy — healthy pace.'];
+          $aiSuggestions[] = [
+              'movie'  => $os['movie_title'],
+              'screen' => $os['screen_name'],
+              'time'   => format_show_datetime($os['show_time']),
+              'pct'    => $pct,
+              'badge'  => 'badge-ok',
+              'tag'    => 'Optimal Pricing',
+              'promo'  => null,
+              'text'   => 'Healthy booking pace — current ticket pricing is performing well.',
+          ];
       } else {
-          $aiSuggestions[] = ['badge' => 'badge-warn', 'tag' => 'Flash Promo', 'text' => $os['movie_title'] . ' (' . $os['screen_name'] . ') at ' . $pct . '% — promote code MAGIC20 to boost fill.'];
+          $aiSuggestions[] = [
+              'movie'  => $os['movie_title'],
+              'screen' => $os['screen_name'],
+              'time'   => format_show_datetime($os['show_time']),
+              'pct'    => $pct,
+              'badge'  => 'badge-warn',
+              'tag'    => 'Flash Promo',
+              'promo'  => 'MAGIC20',
+              'text'   => 'Low occupancy — promote code MAGIC20 to boost seat fill before showtime.',
+          ];
       }
   }
 ?>
-<section class="card" style="margin-bottom: 1.35rem; border-color: rgba(255, 135, 61, 0.35);">
-  <div class="page-head" style="margin-bottom: 0.75rem;">
+<section class="card ai-advisor-section" style="margin-bottom: 1.5rem;">
+  <div class="page-head" style="margin-bottom: 1rem;">
     <div>
-      <div class="section-eyebrow">&#10024; CineMagic AI Revenue Intelligence</div>
+      <div class="section-eyebrow">CineMagic AI Revenue Intelligence</div>
       <h2 style="margin: 0;">AI Demand &amp; Dynamic Pricing Advisor</h2>
     </div>
-    <div class="badge badge-gold" style="font-size:0.86rem; padding:0.4rem 0.9rem;">
-      Next 7-Day Forecast: <?= e(money($forecast7d)) ?>
+    <div class="forecast-pill">
+      <span class="forecast-lbl">Next 7-Day Forecast</span>
+      <strong class="mono"><?= e(money($forecast7d)) ?></strong>
     </div>
   </div>
-  <div style="display:grid; gap:0.55rem;">
-    <?php foreach ($aiSuggestions as $sg): ?>
-      <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0.5rem; padding:0.55rem 0.8rem; border-radius:10px; background:rgba(8,9,13,0.55); border:1px solid var(--border-subtle);">
-        <span style="font-size:0.88rem;"><?= e($sg['text']) ?></span>
-        <span class="badge <?= e($sg['badge']) ?>"><?= e($sg['tag']) ?></span>
-      </div>
-    <?php endforeach; ?>
-  </div>
+
+  <?php if (empty($aiSuggestions)): ?>
+    <p class="muted" style="margin: 0;">No upcoming shows to analyze right now.</p>
+  <?php else: ?>
+    <div class="ai-advisor-grid">
+      <?php foreach ($aiSuggestions as $sg): ?>
+        <article class="ai-advisor-card">
+          <div class="ai-advisor-head">
+            <div class="ai-advisor-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4"/><path d="m16.2 7.8 2.9-2.9"/><path d="M18 12h4"/><path d="m16.2 16.2 2.9 2.9"/><path d="M12 18v4"/><path d="m4.9 19.1 2.9-2.9"/><path d="M2 12h4"/><path d="m4.9 4.9 2.9 2.9"/></svg>
+            </div>
+            <span class="badge <?= e($sg['badge']) ?>"><?= e($sg['tag']) ?></span>
+          </div>
+
+          <h3 class="ai-advisor-movie"><?= e($sg['movie']) ?></h3>
+          <div class="ai-advisor-meta">
+            <span><?= e($sg['screen']) ?></span> &bull; <span><?= e($sg['time']) ?></span>
+          </div>
+
+          <div class="ai-advisor-occ">
+            <div class="ai-advisor-occ-row">
+              <span class="muted">Occupancy</span>
+              <strong class="mono"><?= e($sg['pct']) ?>%</strong>
+            </div>
+            <div class="seats-bar" aria-hidden="true">
+              <div class="seats-bar-fill <?= $sg['pct'] >= 85 ? 'level-danger' : ($sg['pct'] >= 40 ? 'level-ok' : 'level-warn') ?>" style="width: <?= max(5, min(100, (int)round($sg['pct']))) ?>%;"></div>
+            </div>
+          </div>
+
+          <p class="ai-advisor-text"><?= e($sg['text']) ?></p>
+
+          <?php if (!empty($sg['promo'])): ?>
+            <div class="ai-advisor-foot">
+              <span class="muted" style="font-size:0.75rem;">Suggested Promo</span>
+              <span class="mono badge badge-gold"><?= e($sg['promo']) ?></span>
+            </div>
+          <?php endif; ?>
+        </article>
+      <?php endforeach; ?>
+    </div>
+  <?php endif; ?>
 </section>
 
 <div class="admin-two-col" style="margin-bottom: 1.25rem;">

@@ -316,7 +316,7 @@ $trailerEmbed = youtube_embed_url($movie['trailer_url'] ?? null);
           ? 'Overwhelmingly Acclaimed — audiences strongly recommend experiencing this on the big screen.'
           : ($sentPct >= 60 ? 'Mostly Positive — viewers enjoyed the story and theatre presentation.' : 'Mixed Audience Reception — check individual reviews below.');
     ?>
-    <div style="margin-bottom: 1.25rem; padding: 1rem 1.15rem; border-radius: 14px; background: rgba(255, 89, 56, 0.08); border: 1px solid rgba(255, 135, 61, 0.32);">
+    <div style="margin-bottom: 1.25rem; padding: 1rem 1.15rem; border-radius: 14px; background: var(--lavender); border: 1px solid #DDD6FE;">
       <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0.5rem; margin-bottom:0.5rem;">
         <strong style="color: var(--yellow); font-size:0.9rem;">&#10024; AI Audience Sentiment Analysis</strong>
         <span class="badge <?= $sentPct >= 75 ? 'badge-ok' : 'badge-warn' ?>"><?= $sentPct ?>% Positive</span>

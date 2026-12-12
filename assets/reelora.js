@@ -30,11 +30,11 @@
       var items = [];
       var rafId = null;
       var palette = [
-        'rgba(255, 89, 56, ',
-        'rgba(255, 135, 61, ',
-        'rgba(255, 179, 66, ',
-        'rgba(255, 225, 106, ',
-        'rgba(255, 48, 56, '
+        'rgba(37, 99, 235, ',
+        'rgba(124, 58, 237, ',
+        'rgba(6, 182, 212, ',
+        'rgba(79, 70, 229, ',
+        'rgba(14, 165, 233, '
       ];
       var types = ['popcorn', 'ticket', 'reel', 'clapper', 'filmstrip', 'star'];
 

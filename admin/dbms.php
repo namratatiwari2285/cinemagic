@@ -247,7 +247,7 @@ $quickTables = ['movies', 'shows', 'bookings', 'booking_seats', 'users', 'screen
   </div>
 
   <!-- Natural Language to SQL Bar -->
-  <div class="nl2sql-box" style="margin-bottom: 1rem; padding: 0.9rem 1rem; border-radius: 12px; background: rgba(255, 89, 56, 0.08); border: 1px solid rgba(255, 135, 61, 0.35);">
+  <div class="nl2sql-box" style="margin-bottom: 1rem; padding: 0.9rem 1rem; border-radius: 12px; background: var(--lavender); border: 1px solid #DDD6FE;">
     <div style="font-size: 0.82rem; font-weight: 700; color: var(--yellow); margin-bottom: 0.5rem;">
       &#10024; AI English-to-SQL Translator (Ask in plain English &rarr; Auto-generates &amp; runs MySQL)
     </div>
@@ -376,14 +376,14 @@ $quickTables = ['movies', 'shows', 'bookings', 'booking_seats', 'users', 'screen
   <div class="section-eyebrow">Relational Schema · 3NF / BCNF</div>
   <h2>Entity-Relationship Diagram (12 InnoDB Tables)</h2>
   <div class="table-scroll" style="margin-top: 0.85rem;">
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 390" style="width:100%; min-width:760px; height:auto; background:rgba(8,9,13,0.7); border:1px solid var(--border); border-radius:12px;">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 390" style="width:100%; min-width:760px; height:auto; background:#0F172A; border:1px solid #334155; border-radius:12px;">
       <defs>
         <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-          <path d="M 0 1 L 10 5 L 0 9 z" fill="#FF873D"/>
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#38BDF8"/>
         </marker>
       </defs>
       <!-- Connectors -->
-      <g stroke="#FF873D" stroke-width="1.6" fill="none" opacity="0.7" marker-end="url(#arr)">
+      <g stroke="#38BDF8" stroke-width="1.6" fill="none" opacity="0.8" marker-end="url(#arr)">
         <path d="M175 70 L240 70"/>
         <path d="M175 180 L240 120"/>
         <path d="M395 95 L465 95"/>
@@ -396,62 +396,62 @@ $quickTables = ['movies', 'shows', 'bookings', 'booking_seats', 'users', 'screen
         <path d="M465 305 L395 305"/>
       </g>
       <!-- Entity Boxes -->
-      <g font-family="Space Mono, monospace" font-size="11" fill="#F7F3ED">
+      <g font-family="Space Mono, monospace" font-size="11" fill="#E2E8F0">
         <!-- MOVIES -->
-        <rect x="25" y="30" width="150" height="82" rx="8" fill="#151821" stroke="#FF873D"/>
-        <text x="100" y="50" text-anchor="middle" fill="#FFE16A" font-weight="700">MOVIES</text>
+        <rect x="25" y="30" width="150" height="82" rx="8" fill="#1E293B" stroke="#3B82F6"/>
+        <text x="100" y="50" text-anchor="middle" fill="#67E8F9" font-weight="700">MOVIES</text>
         <text x="36" y="70">PK id</text><text x="36" y="86">title, genre, lang</text><text x="36" y="102">poster, trailer</text>
 
         <!-- SCREENS -->
-        <rect x="25" y="145" width="150" height="72" rx="8" fill="#151821" stroke="#FF873D"/>
-        <text x="100" y="165" text-anchor="middle" fill="#FFE16A" font-weight="700">SCREENS</text>
+        <rect x="25" y="145" width="150" height="72" rx="8" fill="#1E293B" stroke="#3B82F6"/>
+        <text x="100" y="165" text-anchor="middle" fill="#67E8F9" font-weight="700">SCREENS</text>
         <text x="36" y="185">PK id</text><text x="36" y="201">rows, seats, aisle</text>
 
         <!-- SHOWS -->
-        <rect x="245" y="45" width="150" height="96" rx="8" fill="#151821" stroke="#FF5938"/>
-        <text x="320" y="65" text-anchor="middle" fill="#FFE16A" font-weight="700">SHOWS</text>
+        <rect x="245" y="45" width="150" height="96" rx="8" fill="#1E293B" stroke="#8B5CF6"/>
+        <text x="320" y="65" text-anchor="middle" fill="#C4B5FD" font-weight="700">SHOWS</text>
         <text x="256" y="85">PK id</text><text x="256" y="101">FK movie_id, screen_id</text><text x="256" y="117">show_time, price</text><text x="256" y="133">IDX (movie, time)</text>
 
         <!-- BOOKINGS -->
-        <rect x="470" y="40" width="155" height="105" rx="8" fill="#151821" stroke="#FF3038" stroke-width="2"/>
-        <text x="547" y="60" text-anchor="middle" fill="#FFE16A" font-weight="700">BOOKINGS</text>
+        <rect x="470" y="40" width="155" height="105" rx="8" fill="#1E293B" stroke="#06B6D4" stroke-width="2"/>
+        <text x="547" y="60" text-anchor="middle" fill="#67E8F9" font-weight="700">BOOKINGS</text>
         <text x="480" y="80">PK id · UQ code</text><text x="480" y="96">FK user_id, show_id</text><text x="480" y="112">promo, snacks, pay</text><text x="480" y="128">total_amount, status</text>
 
         <!-- BOOKING_SEATS -->
-        <rect x="700" y="28" width="245" height="86" rx="8" fill="#151821" stroke="#34D399"/>
+        <rect x="700" y="28" width="245" height="86" rx="8" fill="#1E293B" stroke="#34D399"/>
         <text x="822" y="48" text-anchor="middle" fill="#34D399" font-weight="700">BOOKING_SEATS</text>
         <text x="712" y="68">PK id · FK booking_id, show_id</text>
         <text x="712" y="84">seat_label, price, active</text>
-        <text x="712" y="100" fill="#FFE16A">UQ (show_id, seat_label, active)</text>
+        <text x="712" y="100" fill="#67E8F9">UQ (show_id, seat_label, active)</text>
 
         <!-- BOOKING_SNACKS -->
-        <rect x="700" y="135" width="245" height="78" rx="8" fill="#151821" stroke="#60A5FA"/>
+        <rect x="700" y="135" width="245" height="78" rx="8" fill="#1E293B" stroke="#60A5FA"/>
         <text x="822" y="155" text-anchor="middle" fill="#93C5FD" font-weight="700">BOOKING_SNACKS</text>
         <text x="712" y="175">PK id · FK booking_id, snack_id</text>
         <text x="712" y="191">qty, unit_price</text>
 
         <!-- SNACKS -->
-        <rect x="700" y="262" width="155" height="76" rx="8" fill="#151821" stroke="#60A5FA"/>
+        <rect x="700" y="262" width="155" height="76" rx="8" fill="#1E293B" stroke="#60A5FA"/>
         <text x="777" y="282" text-anchor="middle" fill="#93C5FD" font-weight="700">SNACKS</text>
         <text x="712" y="302">PK id · name</text><text x="712" y="318">category, price</text>
 
         <!-- COUPONS -->
-        <rect x="865" y="262" width="100" height="76" rx="8" fill="#151821" stroke="#FFB342"/>
-        <text x="915" y="282" text-anchor="middle" fill="#FFE16A" font-weight="700">COUPONS</text>
+        <rect x="865" y="262" width="100" height="76" rx="8" fill="#1E293B" stroke="#A78BFA"/>
+        <text x="915" y="282" text-anchor="middle" fill="#C4B5FD" font-weight="700">COUPONS</text>
         <text x="874" y="302">UQ code</text><text x="874" y="318">type, val</text>
 
         <!-- USERS -->
-        <rect x="470" y="230" width="175" height="108" rx="8" fill="#151821" stroke="#FF873D"/>
-        <text x="557" y="250" text-anchor="middle" fill="#FFE16A" font-weight="700">USERS</text>
+        <rect x="470" y="230" width="175" height="108" rx="8" fill="#1E293B" stroke="#3B82F6"/>
+        <text x="557" y="250" text-anchor="middle" fill="#67E8F9" font-weight="700">USERS</text>
         <text x="482" y="270">PK id · UQ email</text><text x="482" y="286">role, is_blocked</text><text x="482" y="302">loyalty_points</text><text x="482" y="318">failed_logins, lock</text>
 
         <!-- REVIEWS & WATCHLIST -->
-        <rect x="25" y="262" width="150" height="86" rx="8" fill="#151821" stroke="#FFB342"/>
-        <text x="100" y="282" text-anchor="middle" fill="#FFE16A" font-weight="700">REVIEWS</text>
+        <rect x="25" y="262" width="150" height="86" rx="8" fill="#1E293B" stroke="#A78BFA"/>
+        <text x="100" y="282" text-anchor="middle" fill="#C4B5FD" font-weight="700">REVIEWS</text>
         <text x="36" y="302">FK movie_id, user_id</text><text x="36" y="318">rating (1..5)</text><text x="36" y="334">UQ (movie, user)</text>
 
-        <rect x="245" y="262" width="150" height="86" rx="8" fill="#151821" stroke="#FFB342"/>
-        <text x="320" y="282" text-anchor="middle" fill="#FFE16A" font-weight="700">WATCHLIST</text>
+        <rect x="245" y="262" width="150" height="86" rx="8" fill="#1E293B" stroke="#A78BFA"/>
+        <text x="320" y="282" text-anchor="middle" fill="#C4B5FD" font-weight="700">WATCHLIST</text>
         <text x="256" y="302">FK user_id, movie_id</text><text x="256" y="318">UQ (user, movie)</text><text x="256" y="334">+ AUDIT_LOG (FK user)</text>
       </g>
     </svg>
@@ -601,7 +601,7 @@ $quickTables = ['movies', 'shows', 'bookings', 'booking_seats', 'users', 'screen
   <?php foreach ($explainQueries as $eq): ?>
     <div style="margin-top: 1rem;">
       <div style="font-weight: 600; margin-bottom: 0.35rem;"><?= e($eq['title']) ?></div>
-      <code class="mono" style="display:block; font-size:0.78rem; color:var(--amber); background:rgba(8,9,13,0.7); padding:0.5rem 0.75rem; border-radius:8px; margin-bottom:0.5rem; overflow-x:auto;"><?= e($eq['sql']) ?></code>
+      <code class="mono" style="display:block; font-size:0.78rem; color:var(--purple); background:var(--lavender); border:1px solid #DDD6FE; padding:0.55rem 0.8rem; border-radius:8px; margin-bottom:0.5rem; overflow-x:auto;"><?= e($eq['sql']) ?></code>
       <div class="table-scroll">
         <table class="data-table">
           <thead><tr><th>Table</th><th>Access Type</th><th>Key Used</th><th>Rows Scanned</th><th>Extra</th></tr></thead>
