@@ -560,11 +560,43 @@
     });
   }
 
-  // Payment modal & final submission
+  // Payment modal & final AJAX submission with live seat-conflict handling
+  var seatConflictAlert = document.getElementById('seat-conflict-alert');
+  var defaultDesktopLabel = desktopBtn ? desktopBtn.innerHTML : 'Proceed to Pay &rarr;';
+  var defaultMobileLabel = mobileBtn ? mobileBtn.innerHTML : 'Continue &rarr;';
+  var defaultPayLabel = payConfirmBtn ? payConfirmBtn.innerHTML : 'Pay &amp; Confirm Tickets';
+
+  function resetSubmitButtons() {
+    isSubmitting = false;
+    if (desktopBtn) desktopBtn.innerHTML = defaultDesktopLabel;
+    if (mobileBtn) mobileBtn.innerHTML = defaultMobileLabel;
+    if (payConfirmBtn) {
+      payConfirmBtn.disabled = false;
+      payConfirmBtn.innerHTML = defaultPayLabel;
+    }
+    updateUI(false);
+  }
+
+  function applyTakenSeatList(takenList) {
+    if (!Array.isArray(takenList)) return;
+    var takenSet = {};
+    takenList.forEach(function (s) { takenSet[s] = true; });
+    seatButtons.forEach(function (btn) {
+      var label = btn.dataset.seat;
+      var nowTaken = Boolean(takenSet[label]);
+      btn.classList.toggle('is-taken', nowTaken);
+      if (nowTaken) {
+        var idx = selected.indexOf(label);
+        if (idx !== -1) selected.splice(idx, 1);
+      }
+    });
+  }
+
   function finalizeBooking() {
     if (isClosed || isSubmitting || selected.length === 0 || !bookingForm) return;
     isSubmitting = true;
     updateUI(false);
+    if (seatConflictAlert) seatConflictAlert.style.display = 'none';
 
     var chosenPay = document.querySelector('input[name="pay_mode"]:checked');
     if (paymentMethodInput && chosenPay) {
@@ -576,7 +608,80 @@
       b.disabled = true;
       b.innerHTML = '<span class="spinner" aria-hidden="true"></span> Booking...';
     });
-    bookingForm.submit();
+
+    var fd = new FormData(bookingForm);
+    fetch(bookingForm.getAttribute('action') || 'book.php', {
+      method: 'POST',
+      body: fd,
+      credentials: 'same-origin',
+      headers: {
+        'Accept': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest'
+      }
+    })
+      .then(function (resp) {
+        return resp.json().catch(function () {
+          return { ok: false, error_type: 'server_error', message: 'Unexpected server response. Please try again.' };
+        });
+      })
+      .then(function (data) {
+        if (data && data.ok && data.redirect) {
+          window.location.href = data.redirect;
+          return;
+        }
+
+        if (payModal && payModal.open) payModal.close();
+
+        var errType = (data && data.error_type) ? data.error_type : 'general';
+        var errMsg = (data && data.message) ? data.message : 'Could not complete booking. Please try again.';
+
+        if (errType === 'auth' && data.redirect) {
+          saveSelection();
+          window.location.href = data.redirect;
+          return;
+        }
+
+        if (errType === 'seat_taken') {
+          if (Array.isArray(data.all_taken)) {
+            applyTakenSeatList(data.all_taken);
+          } else if (Array.isArray(data.taken_seats)) {
+            data.taken_seats.forEach(function (lbl) {
+              var b = buttonByLabel[lbl];
+              if (b) b.classList.add('is-taken');
+              var ix = selected.indexOf(lbl);
+              if (ix !== -1) selected.splice(ix, 1);
+            });
+          }
+          clearCouponSilently();
+          if (seatConflictAlert) {
+            seatConflictAlert.textContent = errMsg;
+            seatConflictAlert.style.display = '';
+          }
+          if (window.cineToast) window.cineToast(errMsg, 'danger');
+          resetSubmitButtons();
+          pollSeats();
+          return;
+        }
+
+        if (errType === 'coupon_error') {
+          appliedCoupon = null;
+          if (promoMsg) {
+            promoMsg.textContent = errMsg;
+            promoMsg.className = 'promo-msg is-err';
+          }
+          if (window.cineToast) window.cineToast(errMsg, 'warn');
+          resetSubmitButtons();
+          return;
+        }
+
+        if (window.cineToast) window.cineToast(errMsg, 'danger');
+        resetSubmitButtons();
+      })
+      .catch(function () {
+        if (payModal && payModal.open) payModal.close();
+        if (window.cineToast) window.cineToast('Network error while booking. Please check your connection and try again.', 'danger');
+        resetSubmitButtons();
+      });
   }
 
   function startContinue() {

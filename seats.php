@@ -91,8 +91,8 @@ if (!$show || $showClosed) {
 // Fetch active snacks for add-on tray
 $snacks = $pdo->query('SELECT id, name, category, price, description FROM snacks WHERE is_active = 1 ORDER BY id ASC')->fetchAll();
 
-// Fetch active promo hints
-$promoHints = $pdo->query('SELECT code FROM coupons WHERE is_active = 1 AND (expires_at IS NULL OR expires_at >= CURDATE()) ORDER BY id ASC LIMIT 3')->fetchAll(PDO::FETCH_COLUMN);
+// Fetch active promo hints (excluding exhausted coupons)
+$promoHints = $pdo->query('SELECT code FROM coupons WHERE is_active = 1 AND (expires_at IS NULL OR expires_at >= CURDATE()) AND (max_users IS NULL OR used_count < max_users) ORDER BY id ASC LIMIT 3')->fetchAll(PDO::FETCH_COLUMN);
 
 $takenMap = array_flip($takenSeats);
 $totalRows = max(1, min(26, (int)$show['total_rows']));
@@ -118,7 +118,7 @@ if (!empty($_SESSION['restore_seats'][(int)$show['id']])) {
 
 $pageTitle = 'Select Seats - ' . $show['movie_title'] . ' - CineMagic';
 $bookingStep = 3;
-$extraScripts = ['assets/seats.js'];
+$extraScripts = ['assets/seats.js?v=2'];
 require __DIR__ . '/includes/header.php';
 ?>
 
@@ -151,6 +151,7 @@ require __DIR__ . '/includes/header.php';
       <div id="poll-banner" class="poll-banner" role="status">
         Can't reach server, retrying&hellip;
       </div>
+      <div id="seat-conflict-alert" class="flash flash-danger" role="alert" style="display:none; margin-bottom:0.85rem;"></div>
 
       <div class="quick-pick-bar" role="group" aria-label="Quick seat selection">
         <button type="button" class="chip active qp-btn" data-qp="ai" title="AI calculates optical sweet-spot viewing angle">&#10024; AI Best View</button>

@@ -12,6 +12,7 @@ SET NAMES utf8mb4;
 SET time_zone = '+05:30';
 
 SET FOREIGN_KEY_CHECKS = 0;
+DROP TABLE IF EXISTS `coupon_redemptions`;
 DROP TABLE IF EXISTS `watchlist`;
 DROP TABLE IF EXISTS `reviews`;
 DROP TABLE IF EXISTS `booking_snacks`;
@@ -187,11 +188,27 @@ CREATE TABLE `coupons` (
   `discount_value` DECIMAL(8,2) NOT NULL,
   `min_amount` DECIMAL(8,2) NOT NULL DEFAULT 0.00,
   `max_discount` DECIMAL(8,2) NULL,
+  `max_users` INT NULL DEFAULT NULL,
+  `used_count` INT NOT NULL DEFAULT 0,
   `expires_at` DATE NULL,
   `is_active` TINYINT NOT NULL DEFAULT 1,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uniq_coupon_code` (`code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `coupon_redemptions` (
+  `id` INT NOT NULL AUTO_INCREMENT,
+  `coupon_id` INT NOT NULL,
+  `user_id` INT NOT NULL,
+  `booking_id` INT NOT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_coupon_user` (`coupon_id`, `user_id`),
+  INDEX `idx_cr_coupon` (`coupon_id`),
+  CONSTRAINT `fk_cr_coupon` FOREIGN KEY (`coupon_id`) REFERENCES `coupons` (`id`),
+  CONSTRAINT `fk_cr_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`),
+  CONSTRAINT `fk_cr_booking` FOREIGN KEY (`booking_id`) REFERENCES `bookings` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------------
@@ -265,10 +282,10 @@ INSERT INTO `snacks` (`id`, `name`, `category`, `price`, `description`, `is_acti
 (6, 'Family Mega Bucket', 'Combo', 790.00, '2 Jumbo Popcorns + 4 Beverages + 2 Nachos.', 1);
 
 -- Working Promo Codes (Coupons)
-INSERT INTO `coupons` (`id`, `code`, `discount_type`, `discount_value`, `min_amount`, `max_discount`, `expires_at`, `is_active`) VALUES
-(1, 'MAGIC20', 'percent', 20.00, 400.00, 200.00, DATE_ADD(CURDATE(), INTERVAL 90 DAY), 1),
-(2, 'FIRST50', 'flat', 50.00, 250.00, NULL, DATE_ADD(CURDATE(), INTERVAL 90 DAY), 1),
-(3, 'WEEKEND100', 'flat', 100.00, 600.00, NULL, DATE_ADD(CURDATE(), INTERVAL 60 DAY), 1);
+INSERT INTO `coupons` (`id`, `code`, `discount_type`, `discount_value`, `min_amount`, `max_discount`, `max_users`, `used_count`, `expires_at`, `is_active`) VALUES
+(1, 'MAGIC20', 'percent', 20.00, 400.00, 200.00, 50, 0, DATE_ADD(CURDATE(), INTERVAL 90 DAY), 1),
+(2, 'FIRST50', 'flat', 50.00, 250.00, NULL, 25, 0, DATE_ADD(CURDATE(), INTERVAL 90 DAY), 1),
+(3, 'WEEKEND100', 'flat', 100.00, 600.00, NULL, 30, 0, DATE_ADD(CURDATE(), INTERVAL 60 DAY), 1);
 
 -- Historical (past) shows
 INSERT INTO `shows` (`id`, `movie_id`, `screen_id`, `show_time`, `price`, `is_active`) VALUES

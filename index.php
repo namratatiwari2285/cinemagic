@@ -107,7 +107,9 @@ $upcomingMovies = $pdo->query("
 $activeCoupons = $pdo->query("
     SELECT code, discount_type, discount_value, min_amount, max_discount, expires_at
     FROM coupons
-    WHERE is_active = 1 AND (expires_at IS NULL OR expires_at >= CURDATE())
+    WHERE is_active = 1
+      AND (expires_at IS NULL OR expires_at >= CURDATE())
+      AND (max_users IS NULL OR used_count < max_users)
     ORDER BY id ASC
     LIMIT 4
 ")->fetchAll();

@@ -1,10 +1,12 @@
 <?php
 /**
- * Validate a promo code against the coupons table and compute discount (POST + CSRF).
+ * Validate a promo code against the coupons & coupon_redemptions tables (POST + CSRF).
+ * Checks: existence, active status, expiry, maximum usage limit, one-per-user redemption, and min order.
  */
 require_once __DIR__ . '/../includes/auth.php';
 
 header('Content-Type: application/json; charset=utf-8');
+send_no_store_headers();
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
     http_response_code(405);
@@ -29,11 +31,11 @@ if ($code === '') {
 }
 
 $pdo = db();
-$stmt = $pdo->prepare('SELECT * FROM coupons WHERE UPPER(code) = ? AND is_active = 1 LIMIT 1');
+$stmt = $pdo->prepare('SELECT * FROM coupons WHERE UPPER(code) = ? LIMIT 1');
 $stmt->execute([$code]);
 $coupon = $stmt->fetch();
 
-if (!$coupon) {
+if (!$coupon || (int)$coupon['is_active'] !== 1) {
     echo json_encode(['ok' => false, 'message' => 'Invalid or inactive promo code.']);
     exit;
 }
@@ -41,6 +43,23 @@ if (!$coupon) {
 if (!empty($coupon['expires_at']) && strtotime($coupon['expires_at'] . ' 23:59:59') < time()) {
     echo json_encode(['ok' => false, 'message' => 'This promo code has expired.']);
     exit;
+}
+
+// Check maximum usage limit
+if ($coupon['max_users'] !== null && (int)$coupon['used_count'] >= (int)$coupon['max_users']) {
+    echo json_encode(['ok' => false, 'message' => 'This coupon has reached its maximum usage limit.']);
+    exit;
+}
+
+// Check one-redemption-per-user policy
+$user = current_user();
+if ($user) {
+    $rdStmt = $pdo->prepare('SELECT 1 FROM coupon_redemptions WHERE coupon_id = ? AND user_id = ? LIMIT 1');
+    $rdStmt->execute([(int)$coupon['id'], (int)$user['id']]);
+    if ($rdStmt->fetchColumn()) {
+        echo json_encode(['ok' => false, 'message' => 'You have already redeemed this coupon.']);
+        exit;
+    }
 }
 
 $minAmt = (float)$coupon['min_amount'];

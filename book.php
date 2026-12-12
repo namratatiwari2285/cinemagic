@@ -1,33 +1,85 @@
 <?php
 /**
  * Booking creation endpoint (POST only).
- * Validates CSRF, auth, show cutoff, tiered seat pricing, snacks add-ons, promo coupons,
- * payment method, and reserves seats inside an atomic transaction.
+ * Supports both AJAX JSON (for instant seat-conflict popups without page reload) and standard form POST.
+ * Enforces ACID transactions, SELECT ... FOR UPDATE locking on shows, seats, coupons & loyalty points,
+ * atomic coupon usage limits + per-user redemption uniqueness, and UNIQUE active seat constraints.
  */
 
 require_once __DIR__ . '/includes/auth.php';
 
+$isAjax = (
+    strtolower((string)($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest' ||
+    str_contains(strtolower((string)($_SERVER['HTTP_ACCEPT'] ?? '')), 'application/json')
+);
+
+$respondError = static function (string $message, string $redirectUrl, string $errorType = 'general', int $httpStatus = 400, array $extra = []) use ($isAjax): never {
+    if ($isAjax) {
+        send_no_store_headers();
+        header('Content-Type: application/json; charset=utf-8');
+        http_response_code($httpStatus);
+        echo json_encode(array_merge([
+            'ok'         => false,
+            'error_type' => $errorType,
+            'message'    => $message,
+        ], $extra));
+        exit;
+    }
+    flash($message, $errorType === 'seat_taken' ? 'warn' : 'danger');
+    redirect($redirectUrl, 303);
+};
+
+$respondSuccess = static function (string $ticketUrl, string $bookingCode) use ($isAjax): never {
+    if ($isAjax) {
+        send_no_store_headers();
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode([
+            'ok'           => true,
+            'booking_code' => $bookingCode,
+            'redirect'     => $ticketUrl,
+        ]);
+        exit;
+    }
+    redirect($ticketUrl, 303);
+};
+
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
     http_response_code(405);
     header('Allow: POST');
+    if ($isAjax) {
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['ok' => false, 'error_type' => 'method', 'message' => 'Method not allowed.']);
+        exit;
+    }
     render_error_page(405, 'Method Not Allowed', 'Bookings can only be submitted via the seat selection form.');
 }
 
-csrf_check();
+// Verify CSRF (JSON-friendly when AJAX)
+$subCsrf = $_POST['csrf_token'] ?? '';
+$expCsrf = $_SESSION['csrf_token'] ?? '';
+if (!is_string($subCsrf) || !is_string($expCsrf) || $subCsrf === '' || !hash_equals($expCsrf, $subCsrf)) {
+    if ($isAjax) {
+        $respondError('Your security token expired. Please refresh the page and try again.', url('index.php'), 'csrf', 403);
+    }
+    csrf_check();
+}
 
 $user = current_user();
 if (!$user) {
     $showIdForNext = filter_var($_POST['show_id'] ?? null, FILTER_VALIDATE_INT);
     $nextTarget = ($showIdForNext && $showIdForNext > 0) ? ('seats.php?show=' . $showIdForNext) : 'index.php';
+    $loginDest = url('login.php?next=' . rawurlencode($nextTarget));
+    if ($isAjax) {
+        $respondError('Please sign in to complete your booking.', $loginDest, 'auth', 401, ['redirect' => $loginDest]);
+    }
     flash('Please sign in to complete your booking.', 'info');
-    redirect(url('login.php?next=' . rawurlencode($nextTarget)));
+    redirect($loginDest);
 }
 send_no_store_headers();
 
 $showId = filter_var($_POST['show_id'] ?? null, FILTER_VALIDATE_INT);
 if (!$showId || $showId <= 0) {
-    flash('Invalid show selected.', 'danger');
-    redirect(url('index.php'));
+    $respondError('Invalid show selected.', url('index.php'), 'invalid_show', 400);
 }
 
 $pdo = db();
@@ -47,14 +99,12 @@ $showStmt->execute([$showId]);
 $show = $showStmt->fetch();
 
 if (!$show || (int)$show['show_active'] !== 1 || (int)$show['movie_active'] !== 1) {
-    flash('This show is no longer available.', 'danger');
-    redirect(url('index.php'));
+    $respondError('This show is no longer available.', url('index.php'), 'show_closed', 410);
 }
 
 $showTs = strtotime($show['show_time']);
 if (($showTs - time()) <= (BOOKING_CUTOFF_MINUTES * 60)) {
-    flash('Online booking for this show has closed.', 'warn');
-    redirect(url('movie.php?id=' . (int)$show['movie_id']));
+    $respondError('Online booking for this show has closed.', url('movie.php?id=' . (int)$show['movie_id']), 'show_closed', 410);
 }
 
 // 2. Duplicate-submit guard via request_token
@@ -68,7 +118,7 @@ if ($requestToken !== null) {
     $dupStmt->execute([(int)$user['id'], $requestToken]);
     $existing = $dupStmt->fetch();
     if ($existing) {
-        redirect(url('ticket.php?code=' . rawurlencode($existing['booking_code'])), 303);
+        $respondSuccess(url('ticket.php?code=' . rawurlencode($existing['booking_code'])), $existing['booking_code']);
     }
 }
 
@@ -80,14 +130,12 @@ if (is_string($rawSeats)) {
 } elseif (is_array($rawSeats)) {
     foreach ($rawSeats as $item) {
         if (!is_string($item)) {
-            flash('Invalid seat selection format.', 'danger');
-            redirect(url('seats.php?show=' . $showId));
+            $respondError('Invalid seat selection format.', url('seats.php?show=' . $showId), 'validation', 400);
         }
         $seatCandidates[] = $item;
     }
 } else {
-    flash('Invalid seat selection format.', 'danger');
-    redirect(url('seats.php?show=' . $showId));
+    $respondError('Invalid seat selection format.', url('seats.php?show=' . $showId), 'validation', 400);
 }
 
 $seats = [];
@@ -100,13 +148,11 @@ foreach ($seatCandidates as $s) {
 $seats = array_values(array_unique($seats));
 
 if (count($seats) < 1) {
-    flash('Please select at least 1 seat.', 'warn');
-    redirect(url('seats.php?show=' . $showId));
+    $respondError('Please select at least 1 seat.', url('seats.php?show=' . $showId), 'validation', 400);
 }
 if (count($seats) > MAX_SEATS_PER_BOOKING) {
     $_SESSION['restore_seats'][$showId] = array_slice($seats, 0, MAX_SEATS_PER_BOOKING);
-    flash('Maximum ' . MAX_SEATS_PER_BOOKING . ' seats allowed per booking.', 'danger');
-    redirect(url('seats.php?show=' . $showId));
+    $respondError('Maximum ' . MAX_SEATS_PER_BOOKING . ' seats allowed per booking.', url('seats.php?show=' . $showId), 'validation', 400);
 }
 
 $maxRow = max(1, min(26, (int)$show['total_rows']));
@@ -117,14 +163,12 @@ $seatPricesMap = [];
 $seatsSubtotal = 0.0;
 foreach ($seats as $seat) {
     if (!preg_match('/^([A-Z])([1-9][0-9]?)$/', $seat, $m)) {
-        flash('Invalid seat code: ' . $seat, 'danger');
-        redirect(url('seats.php?show=' . $showId));
+        $respondError('Invalid seat code: ' . $seat, url('seats.php?show=' . $showId), 'validation', 400);
     }
     $rowNum = ord($m[1]) - 64;
     $colNum = (int)$m[2];
     if ($rowNum < 1 || $rowNum > $maxRow || $colNum < 1 || $colNum > $maxCol) {
-        flash('Seat ' . $seat . ' does not exist in this auditorium.', 'danger');
-        redirect(url('seats.php?show=' . $showId));
+        $respondError('Seat ' . $seat . ' does not exist in this auditorium.', url('seats.php?show=' . $showId), 'validation', 400);
     }
     $tier = seat_tier_for_row($rowNum - 1, $maxRow, $basePrice);
     $seatPricesMap[$seat] = $tier['price'];
@@ -161,39 +205,18 @@ if (is_string($rawSnacksJson) && trim($rawSnacksJson) !== '') {
     }
 }
 
-// 5. Validate optional promo code strictly server-side
 $subtotalBeforeDiscount = round($seatsSubtotal + $snacksTotal, 2);
-$discountAmount = 0.0;
-$appliedPromoCode = null;
 $rawPromo = strtoupper(trim((string)($_POST['promo_code'] ?? '')));
-if ($rawPromo !== '') {
-    $cpStmt = $pdo->prepare('SELECT * FROM coupons WHERE UPPER(code) = ? AND is_active = 1 LIMIT 1');
-    $cpStmt->execute([$rawPromo]);
-    $coupon = $cpStmt->fetch();
-    if ($coupon) {
-        $notExpired = empty($coupon['expires_at']) || strtotime($coupon['expires_at'] . ' 23:59:59') >= time();
-        if ($notExpired && $subtotalBeforeDiscount >= (float)$coupon['min_amount']) {
-            if ($coupon['discount_type'] === 'percent') {
-                $disc = round($subtotalBeforeDiscount * ((float)$coupon['discount_value'] / 100.0), 2);
-                if ($coupon['max_discount'] !== null && (float)$coupon['max_discount'] > 0) {
-                    $disc = min($disc, (float)$coupon['max_discount']);
-                }
-            } else {
-                $disc = round((float)$coupon['discount_value'], 2);
-            }
-            $discountAmount = min($disc, $subtotalBeforeDiscount);
-            $appliedPromoCode = $coupon['code'];
-        }
-    }
-}
-
 $wantRedeemPoints = (($_POST['redeem_points'] ?? '0') === '1');
-$pointsRedeemed = 0;
-$pointsDiscount = 0.0;
-$totalAmount = round(max(0.0, $subtotalBeforeDiscount - $discountAmount), 2);
-
 $rawPay = trim((string)($_POST['payment_method'] ?? 'UPI'));
 $paymentMethod = in_array($rawPay, ['UPI', 'Card', 'Wallet'], true) ? $rawPay : 'UPI';
+
+// Helper to fetch current taken seats for live map sync on conflict
+$fetchAllTaken = static function () use ($pdo, $showId): array {
+    $tStmt = $pdo->prepare('SELECT seat_label FROM booking_seats WHERE show_id = ? AND active = 1');
+    $tStmt->execute([$showId]);
+    return array_values($tStmt->fetchAll(PDO::FETCH_COLUMN));
+};
 
 // Helper to generate an 8-char human-friendly booking code
 $generateCode = static function (): string {
@@ -206,21 +229,107 @@ $generateCode = static function (): string {
     return $code;
 };
 
-// 6. Atomic transaction
+// 5. ATOMIC ACID TRANSACTION (Shows lock -> Seat availability lock -> Coupon lock & atomic increment -> Points lock -> Inserts -> Commit)
 $bookingCode = '';
+$appliedCouponId = null;
+$appliedPromoCode = null;
+$discountAmount = 0.0;
+$pointsRedeemed = 0;
+$totalAmount = $subtotalBeforeDiscount;
+
 try {
     $pdo->beginTransaction();
 
+    // 5a. Lock show row & re-check cutoff inside transaction
     $recheck = $pdo->prepare('SELECT show_time, is_active FROM shows WHERE id = ? FOR UPDATE');
     $recheck->execute([$showId]);
     $lockedShow = $recheck->fetch();
     if (!$lockedShow || (int)$lockedShow['is_active'] !== 1 || (strtotime($lockedShow['show_time']) - time()) <= (BOOKING_CUTOFF_MINUTES * 60)) {
         $pdo->rollBack();
-        flash('Online booking for this show has closed.', 'warn');
-        redirect(url('movie.php?id=' . (int)$show['movie_id']), 303);
+        $respondError('Online booking for this show has closed.', url('movie.php?id=' . (int)$show['movie_id']), 'show_closed', 410);
     }
 
-    // Lock user row and redeem Magic Loyalty Points atomically (1 pt = ₹5)
+    // 5b. Lock & verify requested seats inside transaction BEFORE touching coupon or creating booking
+    $placeholders = implode(',', array_fill(0, count($seats), '?'));
+    $seatLockStmt = $pdo->prepare("SELECT seat_label FROM booking_seats WHERE show_id = ? AND active = 1 AND seat_label IN ($placeholders) FOR UPDATE");
+    $seatLockStmt->execute(array_merge([$showId], $seats));
+    $alreadyTaken = $seatLockStmt->fetchAll(PDO::FETCH_COLUMN);
+    if (!empty($alreadyTaken)) {
+        $pdo->rollBack();
+        $remaining = array_values(array_diff($seats, $alreadyTaken));
+        $_SESSION['restore_seats'][$showId] = $remaining;
+        $respondError(
+            'Sorry! This seat has just been booked by another user. Please select a different seat.',
+            url('seats.php?show=' . $showId),
+            'seat_taken',
+            409,
+            [
+                'taken_seats'     => array_values($alreadyTaken),
+                'remaining_seats' => $remaining,
+                'all_taken'       => $fetchAllTaken(),
+            ]
+        );
+    }
+
+    // 5c. Lock, validate & atomically increment coupon usage inside the SAME transaction
+    if ($rawPromo !== '') {
+        $cpStmt = $pdo->prepare('SELECT * FROM coupons WHERE UPPER(code) = ? FOR UPDATE');
+        $cpStmt->execute([$rawPromo]);
+        $coupon = $cpStmt->fetch();
+
+        if (!$coupon || (int)$coupon['is_active'] !== 1) {
+            $pdo->rollBack();
+            $respondError('Invalid or inactive promo code.', url('seats.php?show=' . $showId), 'coupon_error', 400);
+        }
+        if (!empty($coupon['expires_at']) && strtotime($coupon['expires_at'] . ' 23:59:59') < time()) {
+            $pdo->rollBack();
+            $respondError('This promo code has expired.', url('seats.php?show=' . $showId), 'coupon_error', 400);
+        }
+        if ($subtotalBeforeDiscount < (float)$coupon['min_amount']) {
+            $pdo->rollBack();
+            $respondError('Minimum order of ' . money($coupon['min_amount']) . ' required for ' . $coupon['code'] . '.', url('seats.php?show=' . $showId), 'coupon_error', 400);
+        }
+        if ($coupon['max_users'] !== null && (int)$coupon['used_count'] >= (int)$coupon['max_users']) {
+            $pdo->rollBack();
+            $respondError('This coupon has reached its maximum usage limit.', url('seats.php?show=' . $showId), 'coupon_error', 409);
+        }
+
+        // Prevent duplicate redemption by the same user
+        $dupRedStmt = $pdo->prepare('SELECT 1 FROM coupon_redemptions WHERE coupon_id = ? AND user_id = ? LIMIT 1');
+        $dupRedStmt->execute([(int)$coupon['id'], (int)$user['id']]);
+        if ($dupRedStmt->fetchColumn()) {
+            $pdo->rollBack();
+            $respondError('You have already redeemed this coupon.', url('seats.php?show=' . $showId), 'coupon_error', 409);
+        }
+
+        // Atomic conditional increment so simultaneous requests can never exceed max_users
+        $incStmt = $pdo->prepare('
+            UPDATE coupons
+            SET used_count = used_count + 1
+            WHERE id = ? AND is_active = 1 AND (max_users IS NULL OR used_count < max_users)
+        ');
+        $incStmt->execute([(int)$coupon['id']]);
+        if ($incStmt->rowCount() !== 1) {
+            $pdo->rollBack();
+            $respondError('This coupon has reached its maximum usage limit.', url('seats.php?show=' . $showId), 'coupon_error', 409);
+        }
+
+        if ($coupon['discount_type'] === 'percent') {
+            $disc = round($subtotalBeforeDiscount * ((float)$coupon['discount_value'] / 100.0), 2);
+            if ($coupon['max_discount'] !== null && (float)$coupon['max_discount'] > 0) {
+                $disc = min($disc, (float)$coupon['max_discount']);
+            }
+        } else {
+            $disc = round((float)$coupon['discount_value'], 2);
+        }
+        $discountAmount = min($disc, $subtotalBeforeDiscount);
+        $appliedCouponId = (int)$coupon['id'];
+        $appliedPromoCode = $coupon['code'];
+    }
+
+    $totalAmount = round(max(0.0, $subtotalBeforeDiscount - $discountAmount), 2);
+
+    // 5d. Lock user row and redeem Magic Loyalty Points atomically (1 pt = ₹5)
     if ($wantRedeemPoints && $totalAmount > 0) {
         $uLock = $pdo->prepare('SELECT loyalty_points FROM users WHERE id = ? FOR UPDATE');
         $uLock->execute([(int)$user['id']]);
@@ -236,6 +345,7 @@ try {
         }
     }
 
+    // 5e. Insert booking header
     $insertedBookingId = 0;
     $insBooking = $pdo->prepare('
         INSERT INTO bookings (booking_code, user_id, show_id, snacks_total, discount_amount, points_redeemed, promo_code, payment_method, total_amount, status, request_token)
@@ -267,7 +377,7 @@ try {
                 $dupStmt->execute([(int)$user['id'], $requestToken]);
                 $existing = $dupStmt->fetch();
                 if ($existing) {
-                    redirect(url('ticket.php?code=' . rawurlencode($existing['booking_code'])), 303);
+                    $respondSuccess(url('ticket.php?code=' . rawurlencode($existing['booking_code'])), $existing['booking_code']);
                 }
                 throw $ex;
             }
@@ -282,6 +392,7 @@ try {
         throw new RuntimeException('Failed to allocate unique booking code.');
     }
 
+    // 5f. Insert seats (enforced at DB level by UNIQUE KEY uniq_active_seat (show_id, seat_label, active))
     $insSeat = $pdo->prepare('
         INSERT INTO booking_seats (booking_id, show_id, seat_label, price, active)
         VALUES (?, ?, ?, ?, 1)
@@ -290,6 +401,7 @@ try {
         $insSeat->execute([$insertedBookingId, $showId, $seat, $seatPricesMap[$seat]]);
     }
 
+    // 5g. Insert snacks (if any)
     if (!empty($snacksToInsert)) {
         $insSnack = $pdo->prepare('
             INSERT INTO booking_snacks (booking_id, snack_id, qty, unit_price)
@@ -300,12 +412,22 @@ try {
         }
     }
 
+    // 5h. Record coupon redemption (enforced at DB level by UNIQUE KEY uniq_coupon_user (coupon_id, user_id))
+    if ($appliedCouponId !== null) {
+        $insRed = $pdo->prepare('
+            INSERT INTO coupon_redemptions (coupon_id, user_id, booking_id)
+            VALUES (?, ?, ?)
+        ');
+        $insRed->execute([$appliedCouponId, (int)$user['id'], $insertedBookingId]);
+    }
+
     $pdo->commit();
 } catch (PDOException $ex) {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
-    if ($ex->getCode() === '23000' && str_contains($ex->getMessage(), 'uniq_active_seat')) {
+    $errMsg = $ex->getMessage();
+    if ($ex->getCode() === '23000' && str_contains($errMsg, 'uniq_active_seat')) {
         $placeholders = implode(',', array_fill(0, count($seats), '?'));
         $takenStmt = $pdo->prepare("SELECT seat_label FROM booking_seats WHERE show_id = ? AND active = 1 AND seat_label IN ($placeholders)");
         $takenStmt->execute(array_merge([$showId], $seats));
@@ -314,26 +436,35 @@ try {
         $remaining = array_values(array_diff($seats, $nowTaken));
         $_SESSION['restore_seats'][$showId] = $remaining;
 
-        $takenDisplay = !empty($nowTaken) ? implode(', ', $nowTaken) : 'one of your selected seats';
-        flash('Seat ' . $takenDisplay . ' was just taken. Please pick another.', 'warn');
-        redirect(url('seats.php?show=' . $showId), 303);
+        $respondError(
+            'Sorry! This seat has just been booked by another user. Please select a different seat.',
+            url('seats.php?show=' . $showId),
+            'seat_taken',
+            409,
+            [
+                'taken_seats'     => array_values($nowTaken),
+                'remaining_seats' => $remaining,
+                'all_taken'       => $fetchAllTaken(),
+            ]
+        );
+    }
+    if ($ex->getCode() === '23000' && str_contains($errMsg, 'uniq_coupon_user')) {
+        $respondError('You have already redeemed this coupon.', url('seats.php?show=' . $showId), 'coupon_error', 409);
     }
 
-    error_log('[CineMagic Booking PDO Error] ' . $ex->getMessage());
+    error_log('[CineMagic Booking PDO Error] ' . $errMsg);
     $_SESSION['restore_seats'][$showId] = $seats;
-    flash('Something went wrong, try again.', 'danger');
-    redirect(url('seats.php?show=' . $showId), 303);
+    $respondError('Booking could not be completed due to a server error. Please try again.', url('seats.php?show=' . $showId), 'server_error', 500);
 } catch (Throwable $ex) {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
     error_log('[CineMagic Booking Error] ' . $ex->getMessage());
     $_SESSION['restore_seats'][$showId] = $seats;
-    flash('Something went wrong, try again.', 'danger');
-    redirect(url('seats.php?show=' . $showId), 303);
+    $respondError('Something went wrong while processing your booking. Please try again.', url('seats.php?show=' . $showId), 'server_error', 500);
 }
 
-audit('booking_create', 'Booked ' . $bookingCode . ' (show #' . $showId . ': ' . implode(',', $seats) . ', pay=' . $paymentMethod . ')', (int)$user['id']);
+audit('booking_create', 'Booked ' . $bookingCode . ' (show #' . $showId . ': ' . implode(',', $seats) . ', pay=' . $paymentMethod . ($appliedPromoCode ? ', promo=' . $appliedPromoCode : '') . ')', (int)$user['id']);
 unset($_SESSION['restore_seats'][$showId]);
 
-redirect(url('ticket.php?code=' . rawurlencode($bookingCode)), 303);
+$respondSuccess(url('ticket.php?code=' . rawurlencode($bookingCode)), $bookingCode);

@@ -1,6 +1,8 @@
 <?php
 /**
- * Admin Coupon / Promo Code Manager: create new promo codes and activate/deactivate existing ones.
+ * Admin Coupon / Promo Code Manager:
+ * Create new promo codes with optional Maximum Users Allowed limit,
+ * view live used_count / max_users usage, and activate/deactivate existing codes.
  */
 
 require_once __DIR__ . '/../includes/auth.php';
@@ -19,6 +21,17 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         $minAmt = max(0.0, (float)($_POST['min_amount'] ?? 0));
         $maxDiscRaw = trim((string)($_POST['max_discount'] ?? ''));
         $maxDisc = $maxDiscRaw !== '' ? max(0.0, (float)$maxDiscRaw) : null;
+        $maxUsersRaw = trim((string)($_POST['max_users'] ?? ''));
+        $maxUsers = null;
+        $maxUsersInvalid = false;
+        if ($maxUsersRaw !== '') {
+            $parsedMax = filter_var($maxUsersRaw, FILTER_VALIDATE_INT);
+            if ($parsedMax === false || $parsedMax < 1) {
+                $maxUsersInvalid = true;
+            } else {
+                $maxUsers = (int)$parsedMax;
+            }
+        }
         $expRaw = trim((string)($_POST['expires_at'] ?? ''));
         $expiresAt = ($expRaw !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $expRaw)) ? $expRaw : null;
 
@@ -26,14 +39,17 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             flash('Promo code must be 3–30 alphanumeric characters.', 'danger');
         } elseif ($val <= 0 || ($type === 'percent' && $val > 90)) {
             flash('Enter a valid discount value (1–90% for percent, or > 0 for flat).', 'danger');
+        } elseif ($maxUsersInvalid) {
+            flash('Maximum Users Allowed must be a whole number of at least 1 (or leave blank for unlimited).', 'danger');
         } else {
             try {
                 $ins = $pdo->prepare('
-                    INSERT INTO coupons (code, discount_type, discount_value, min_amount, max_discount, expires_at, is_active)
-                    VALUES (?, ?, ?, ?, ?, ?, 1)
+                    INSERT INTO coupons (code, discount_type, discount_value, min_amount, max_discount, max_users, used_count, expires_at, is_active)
+                    VALUES (?, ?, ?, ?, ?, ?, 0, ?, 1)
                 ');
-                $ins->execute([$code, $type, $val, $minAmt, $maxDisc, $expiresAt]);
-                audit('coupon_create', 'Created promo code ' . $code, (int)$admin['id']);
+                $ins->execute([$code, $type, $val, $minAmt, $maxDisc, $maxUsers, $expiresAt]);
+                $limitNote = $maxUsers !== null ? " (max {$maxUsers} users)" : ' (unlimited)';
+                audit('coupon_create', 'Created promo code ' . $code . $limitNote, (int)$admin['id']);
                 flash('Promo code ' . $code . ' created!', 'ok');
             } catch (PDOException $ex) {
                 if ($ex->getCode() === '23000') {
@@ -71,7 +87,7 @@ require __DIR__ . '/../includes/header.php';
   <div>
     <div class="section-eyebrow">Promotions</div>
     <h1>Promo Codes &amp; Coupons</h1>
-    <p class="muted" style="margin: 0;">Create and manage live redeemable checkout promo codes.</p>
+    <p class="muted" style="margin: 0;">Create and manage live redeemable checkout promo codes with per-coupon user limits.</p>
   </div>
 </div>
 
@@ -88,6 +104,7 @@ require __DIR__ . '/../includes/header.php';
               <th>Code</th>
               <th>Discount</th>
               <th>Min Order</th>
+              <th>Usage</th>
               <th>Expires</th>
               <th>Status</th>
               <th>Action</th>
@@ -95,6 +112,11 @@ require __DIR__ . '/../includes/header.php';
           </thead>
           <tbody>
             <?php foreach ($coupons as $c): ?>
+              <?php
+                $used = (int)($c['used_count'] ?? 0);
+                $maxU = $c['max_users'] !== null ? (int)$c['max_users'] : null;
+                $isExhausted = $maxU !== null && $used >= $maxU;
+              ?>
               <tr>
                 <td data-label="Code"><span class="mono badge badge-gold"><?= e($c['code']) ?></span></td>
                 <td data-label="Discount">
@@ -105,9 +127,20 @@ require __DIR__ . '/../includes/header.php';
                   <?php endif; ?>
                 </td>
                 <td data-label="Min Order" class="mono"><?= e(money($c['min_amount'])) ?></td>
+                <td data-label="Usage" class="mono">
+                  <?php if ($maxU !== null): ?>
+                    <span class="badge <?= $isExhausted ? 'badge-danger' : 'badge-ok' ?>">
+                      <?= $used ?>/<?= $maxU ?> Used
+                    </span>
+                  <?php else: ?>
+                    <span class="badge"><?= $used ?> / &infin;</span>
+                  <?php endif; ?>
+                </td>
                 <td data-label="Expires"><?= $c['expires_at'] ? e(date('j M Y', strtotime($c['expires_at']))) : 'No expiry' ?></td>
                 <td data-label="Status">
-                  <?php if ((int)$c['is_active'] === 1): ?>
+                  <?php if ($isExhausted): ?>
+                    <span class="badge badge-danger">Limit Reached</span>
+                  <?php elseif ((int)$c['is_active'] === 1): ?>
                     <span class="badge badge-ok">Active</span>
                   <?php else: ?>
                     <span class="badge badge-danger">Inactive</span>
@@ -163,6 +196,11 @@ require __DIR__ . '/../includes/header.php';
       <div class="field">
         <label for="cp-max">Max Discount Cap (₹, optional for %)</label>
         <input type="number" id="cp-max" name="max_discount" min="0" step="0.01" placeholder="200">
+      </div>
+
+      <div class="field">
+        <label for="cp-max-users">Maximum Users Allowed (optional, blank = unlimited)</label>
+        <input type="number" id="cp-max-users" name="max_users" min="1" step="1" placeholder="e.g. 10">
       </div>
 
       <div class="field">
