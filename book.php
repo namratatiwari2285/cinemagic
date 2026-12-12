@@ -259,11 +259,12 @@ try {
         $remaining = array_values(array_diff($seats, $alreadyTaken));
         $_SESSION['restore_seats'][$showId] = $remaining;
         $respondError(
-            'Sorry! This seat has just been booked by another user. Please select a different seat.',
+            'Sorry, this seat has just been booked by another user. Please select a different seat.',
             url('seats.php?show=' . $showId),
             'seat_taken',
             409,
             [
+                'title'           => 'Seat Already Booked!',
                 'taken_seats'     => array_values($alreadyTaken),
                 'remaining_seats' => $remaining,
                 'all_taken'       => $fetchAllTaken(),
@@ -427,7 +428,8 @@ try {
         $pdo->rollBack();
     }
     $errMsg = $ex->getMessage();
-    if ($ex->getCode() === '23000' && str_contains($errMsg, 'uniq_active_seat')) {
+    $driverCode = (int)($ex->errorInfo[1] ?? 0);
+    if (($ex->getCode() === '23000' || $driverCode === 1062) && str_contains($errMsg, 'uniq_active_seat')) {
         $placeholders = implode(',', array_fill(0, count($seats), '?'));
         $takenStmt = $pdo->prepare("SELECT seat_label FROM booking_seats WHERE show_id = ? AND active = 1 AND seat_label IN ($placeholders)");
         $takenStmt->execute(array_merge([$showId], $seats));
@@ -437,19 +439,30 @@ try {
         $_SESSION['restore_seats'][$showId] = $remaining;
 
         $respondError(
-            'Sorry! This seat has just been booked by another user. Please select a different seat.',
+            'Sorry, this seat has just been booked by another user. Please select a different seat.',
             url('seats.php?show=' . $showId),
             'seat_taken',
             409,
             [
+                'title'           => 'Seat Already Booked!',
                 'taken_seats'     => array_values($nowTaken),
                 'remaining_seats' => $remaining,
                 'all_taken'       => $fetchAllTaken(),
             ]
         );
     }
-    if ($ex->getCode() === '23000' && str_contains($errMsg, 'uniq_coupon_user')) {
+    if (($ex->getCode() === '23000' || $driverCode === 1062) && str_contains($errMsg, 'uniq_coupon_user')) {
         $respondError('You have already redeemed this coupon.', url('seats.php?show=' . $showId), 'coupon_error', 409);
+    }
+    if ($ex->getCode() === '40001' || $driverCode === 1213 || $driverCode === 1205) {
+        $_SESSION['restore_seats'][$showId] = $seats;
+        $respondError(
+            'Another booking was being processed at the exact same moment. Please try confirming your seat again.',
+            url('seats.php?show=' . $showId),
+            'concurrency_retry',
+            409,
+            ['all_taken' => $fetchAllTaken()]
+        );
     }
 
     error_log('[CineMagic Booking PDO Error] ' . $errMsg);

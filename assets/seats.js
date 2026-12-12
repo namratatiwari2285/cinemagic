@@ -653,13 +653,53 @@
             });
           }
           clearCouponSilently();
-          if (seatConflictAlert) {
-            seatConflictAlert.textContent = errMsg;
-            seatConflictAlert.style.display = '';
-          }
-          if (window.cineToast) window.cineToast(errMsg, 'danger');
           resetSubmitButtons();
           pollSeats();
+
+          var swalTitle = (data && data.title) ? data.title : 'Seat Already Booked!';
+          var swalText = errMsg || 'Sorry, this seat has just been booked by another user. Please select a different seat.';
+
+          if (typeof window.Swal !== 'undefined' && typeof window.Swal.fire === 'function') {
+            window.Swal.fire({
+              icon: 'warning',
+              title: swalTitle,
+              text: swalText,
+              confirmButtonText: 'Back to Seat Selection',
+              confirmButtonColor: '#2563EB',
+              allowOutsideClick: false
+            }).then(function () {
+              pollSeats();
+              if (seatGrid && typeof seatGrid.scrollIntoView === 'function') {
+                seatGrid.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }
+            });
+          } else {
+            if (seatConflictAlert) {
+              seatConflictAlert.textContent = swalText;
+              seatConflictAlert.style.display = '';
+            }
+            if (window.cineToast) window.cineToast(swalText, 'danger');
+          }
+          return;
+        }
+
+        if (errType === 'concurrency_retry') {
+          if (Array.isArray(data.all_taken)) {
+            applyTakenSeatList(data.all_taken);
+          }
+          resetSubmitButtons();
+          pollSeats();
+          if (typeof window.Swal !== 'undefined' && typeof window.Swal.fire === 'function') {
+            window.Swal.fire({
+              icon: 'info',
+              title: 'Please Try Again',
+              text: errMsg,
+              confirmButtonText: 'Back to Seat Selection',
+              confirmButtonColor: '#2563EB'
+            });
+          } else if (window.cineToast) {
+            window.cineToast(errMsg, 'warn');
+          }
           return;
         }
 

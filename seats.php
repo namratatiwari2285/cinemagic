@@ -118,7 +118,7 @@ if (!empty($_SESSION['restore_seats'][(int)$show['id']])) {
 
 $pageTitle = 'Select Seats - ' . $show['movie_title'] . ' - CineMagic';
 $bookingStep = 3;
-$extraScripts = ['assets/seats.js?v=2'];
+$extraScripts = ['assets/sweetalert2.min.js', 'assets/seats.js?v=3'];
 require __DIR__ . '/includes/header.php';
 ?>
 
